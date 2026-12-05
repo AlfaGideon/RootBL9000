@@ -1,0 +1,11 @@
+# Ignore Gradle cache & temporary build dirs
+.gradle/
+app/build/
+build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Keep release/compiled APKs tracked or in releases/ if desired
+!releases/*.apk

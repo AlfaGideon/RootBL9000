@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>BL9000 Root Помощник</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --card: #131c31;
+    --card-alt: #1a2642;
+    --border: #263554;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #10b981;
+    --accent-dark: #059669;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --info: #38bdf8;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    padding: 0 0 82px 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.48;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(11, 17, 32, 0.94);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .logo-badge {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #10b981, #0ea5e9);
+    color: #06121d;
+    font-weight: 900;
+    font-size: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);
+  }
+  .brand-title {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+  }
+  .brand-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .refresh-btn {
+    background: var(--card-alt);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .refresh-btn:active { transform: scale(0.97); }
+
+  main {
+    padding: 14px;
+    max-width: 720px;
+    margin: 0 auto;
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 15px;
+    margin-bottom: 13px;
+  }
+  .card-title {
+    font-size: 15px;
+    font-weight: 700;
+    margin: 0 0 8px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+  }
+  .badge-ok { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }
+  .badge-warn { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+  .badge-err { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
+  .badge-info { background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); }
+
+  .slot-hero {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(14, 165, 233, 0.12));
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    border-radius: 14px;
+    padding: 15px;
+    margin-bottom: 13px;
+  }
+  .slot-big {
+    font-size: 24px;
+    font-weight: 800;
+    color: #34d399;
+    font-family: var(--mono);
+  }
+  .kv-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .kv-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    padding: 7px 10px;
+    background: rgba(11, 17, 32, 0.55);
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  .kv-key { color: var(--muted); flex-shrink: 0; }
+  .kv-val {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    text-align: right;
+    word-break: break-all;
+    color: #e2e8f0;
+  }
+
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .btn {
+    flex: 1 1 auto;
+    border: none;
+    border-radius: 10px;
+    padding: 11px 14px;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: center;
+    transition: transform 0.08s ease;
+  }
+  .btn:active { transform: scale(0.98); }
+  .btn-primary {
+    background: var(--accent);
+    color: #04130e;
+  }
+  .btn-secondary {
+    background: var(--card-alt);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-warn {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+  }
+
+  .alert {
+    border-radius: 11px;
+    padding: 11px 13px;
+    font-size: 13px;
+    margin: 10px 0;
+  }
+  .alert-warn {
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: #fde68a;
+  }
+  .alert-danger {
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    color: #fecaca;
+  }
+  .alert-info {
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #bae6fd;
+  }
+
+  .cmd-box {
+    background: #070b14;
+    border: 1px solid #1e293b;
+    border-radius: 10px;
+    padding: 11px;
+    margin-top: 8px;
+    position: relative;
+  }
+  .cmd-code {
+    font-family: var(--mono);
+    font-size: 12.2px;
+    color: #6ee7b7;
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin: 0;
+  }
+  .copy-mini {
+    margin-top: 8px;
+    background: #1e293b;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    border-radius: 7px;
+    padding: 5px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #04130e;
+    font-weight: 800;
+    font-size: 13px;
+    margin-right: 7px;
+    flex-shrink: 0;
+  }
+  .step-head {
+    display: flex;
+    align-items: center;
+    font-weight: 700;
+    font-size: 14.5px;
+    margin-bottom: 7px;
+  }
+  .muted { color: var(--muted); font-size: 13px; }
+  ul.clean {
+    margin: 6px 0;
+    padding-left: 19px;
+    font-size: 13.5px;
+  }
+  ul.clean li { margin-bottom: 5px; }
+
+  .slot-selector {
+    display: flex;
+    gap: 8px;
+    margin: 8px 0 12px 0;
+  }
+  .slot-pill {
+    flex: 1;
+    padding: 9px;
+    border-radius: 9px;
+    background: var(--card-alt);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-weight: 700;
+    font-size: 13px;
+    text-align: center;
+    cursor: pointer;
+  }
+  .slot-pill.selected {
+    background: rgba(16, 185, 129, 0.2);
+    border-color: var(--accent);
+    color: #34d399;
+  }
+
+  nav.bottom-nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 30;
+    background: rgba(13, 20, 38, 0.97);
+    backdrop-filter: blur(10px);
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 6px 4px 10px 4px;
+  }
+  .nav-item {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 5px 2px;
+    cursor: pointer;
+  }
+  .nav-item .icon { font-size: 18px; line-height: 1; }
+  .nav-item.active { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo-badge">#</div>
+    <div>
+      <div class="brand-title">BL9000 Root Помощник</div>
+      <div class="brand-sub" id="hdr-sub">MediaTek Dimensity 8020 (MT6891)</div>
+    </div>
+  </div>
+  <button class="refresh-btn" onclick="refreshAll()">↻ Обновить</button>
+</header>
+
+<main>
+  <!-- ВКЛАДКА 1: ДИАГНОСТИКА -->
+  <section id="tab-diag" class="tab-panel active">
+    <div class="slot-hero">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:12.5px;color:#cbd5e1;font-weight:600;">ЦЕЛЕВОЙ РАЗДЕЛ ДЛЯ ПАТЧИНГА:</span>
+        <span class="badge badge-info" id="ab-badge">A/B Схема</span>
+      </div>
+      <div style="margin:6px 0 4px 0;" class="slot-big" id="target-partition-label">boot_a</div>
+      <div class="muted" id="slot-explain">
+        Определяем активный слот загрузки вашего телефона...
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Готовность к получению Root</span>
+        <span class="badge badge-warn" id="root-status-badge">Проверка...</span>
+      </div>
+      <div class="kv-grid" id="readiness-list"></div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="openDevSettings()">⚙ Для разработчиков</button>
+        <button class="btn btn-secondary" onclick="openAboutPhone()">📱 О телефоне (7 тапов)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Паспорт устройства (из системы)</span>
+        <span class="badge badge-info" id="model-match-badge">Android</span>
+      </div>
+      <div class="kv-grid" id="device-props-list"></div>
+    </div>
+
+    <div class="alert alert-info">
+      <strong>Почему нельзя получить Root «в 1 клик» без ПК?</strong><br/>
+      Blackview BL9000 работает на Android 13/14 (ядро GKI + защита AVB 2.0 <code>vbmeta</code>). Старые эксплойты вроде KingRoot / Framaroot на нём физически не работают. Единственный честный, безопасный и проверенный владельцами BL9000 способ — <strong>разблокировка загрузчика + дамп вашего родного <code>boot</code> через MTKClient + патч в Magisk</strong>. Это приложение автоматизирует диагностику вашего слота, проверку образа и генерацию точных скриптов!
+    </div>
+  </section>
+
+  <!-- ВКЛАДКА 2: ПОШАГОВЫЙ ГАЙД -->
+  <section id="tab-guide" class="tab-panel">
+    <div class="alert alert-danger">
+      <strong>⚠ ВАЖНО ПЕРЕД НАЧАЛОМ:</strong><br/>
+      Команда разблокировки загрузчика (<code>fastboot flashing unlock</code>) <strong>полностью сотрёт все пользовательские данные</strong> (сброс к заводским настройкам). Сначала скопируйте фото и важные файлы на ПК! Зарядите BL9000 минимум до 60%.
+    </div>
+
+    <div class="card">
+      <div class="step-head"><span class="step-num">1</span>Разблокировка загрузчика (Bootloader)</div>
+      <ul class="clean">
+        <li>Откройте <b>Настройки → О телефоне</b> и нажмите 7 раз на <b>«Номер сборки»</b>, пока не станете разработчиком.</li>
+        <li>Зайдите в <b>Настройки → Система → Для разработчиков</b> и включите два пункта:
+          <br/>✅ <b>Заводская разблокировка (OEM Unlocking)</b>
+          <br/>✅ <b>Отладка по USB (USB Debugging)</b>
+        </li>
+        <li>Подключите телефон к ПК кабелем, установите <b>ADB &amp; Fastboot</b> и выполните:</li>
+      </ul>
+      <div class="cmd-box">
+        <pre class="cmd-code">adb devices
+adb reboot bootloader</pre>
+        <button class="copy-mini" onclick="copyCmd('adb devices\nadb reboot bootloader')">Скопировать</button>
+      </div>
+      <ul class="clean" style="margin-top:8px;">
+        <li>В левом нижнем углу экрана BL9000 появится мелкая надпись <code>=&gt; FASTBOOT mode...</code>. На ПК введите:</li>
+      </ul>
+      <div class="cmd-box">
+        <pre class="cmd-code">fastboot flashing unlock</pre>
+        <button class="copy-mini" onclick="copyCmd('fastboot flashing unlock')">Скопировать</button>
+      </div>
+      <div class="muted" style="margin-top:6px;">
+        Подтвердите разблокировку на самом телефоне кнопкой <b>Громкость ВВЕРХ (Vol +)</b>, затем перезагрузите: <code>fastboot reboot</code>. При включении теперь будет на 5 секунд появляться надпись <code>ORANGE STATE</code> — это нормально, загрузчик открыт!
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="step-head"><span class="step-num">2</span>Слив родного <span id="guide-part-1">boot_a</span> без поиска прошивки</div>
+      <div class="muted">
+        Искать редкую стоковую прошивку в интернете не нужно! Так как BL9000 построен на <b>MediaTek Dimensity 8020 (MT6891)</b>, утилита <b>MTKClient</b> умеет напрямую считывать ваш родной раздел в режиме BROM:
+      </div>
+      <ul class="clean">
+        <li>На ПК установите Python 3, драйверы <b>MediaTek USB / UsbDk</b> и скачайте <b>MTKClient</b> (<code>bkerler/mtkclient</code>).</li>
+        <li><b>Полностью выключите телефон</b> и отсоедините кабель (подождите 10 секунд).</li>
+        <li>На ПК заранее запустите команду чтения для вашего активного слота (и сразу сделайте бэкап обоих слотов + init_boot на всякий случай):</li>
+      </ul>
+      <div class="cmd-box">
+        <pre class="cmd-code" id="guide-dump-cmd">python mtk.py r boot_a,init_boot_a,vbmeta_a boot_a.img,init_boot_a.img,vbmeta_a.img</pre>
+        <button class="copy-mini" onclick="copyElText('guide-dump-cmd')">Скопировать команду дампа</button>
+      </div>
+      <ul class="clean" style="margin-top:8px;">
+        <li>Зажмите одновременно <b>Громкость +</b> и <b>Громкость −</b> (обе качельки) и подключите USB-кабель (или зажмите обе громкости + Питание), пока MTKClient не подхватит аппарат и не побегут проценты чтения!</li>
+        <li><b>Сохраните слитый оригинал в надёжную папку на ПК</b> — это ваша страховка от бутлупа!</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="step-head"><span class="step-num">3</span>Проверка и патчинг образа в Magisk</div>
+      <ul class="clean">
+        <li>Скопируйте слитый <code><span id="guide-part-2">boot_a</span>.img</code> с ПК в память телефона (в папку <code>Download</code>).</li>
+        <li>Откройте вкладку <b>«Инструменты»</b> в нашем приложении и нажмите <b>«Проверить образ .img»</b> — убедитесь, что заголовок <code>ANDROID!</code> целый и содержит ramdisk (если ramdisk = 0, патчите слитый <code>init_boot</code>!).</li>
+        <li>Установите официальный <b>Magisk APK (v27.0 / v28.1+)</b> с GitHub <code>topjohnwu/Magisk</code>.</li>
+        <li>В Magisk нажмите <b>Установить (Install) → Выбрать и пропатчить файл (Select and Patch a File)</b> → выберите ваш образ.</li>
+        <li>Дождитесь надписи <code>- All done!</code> и скопируйте готовый файл <code>magisk_patched-xxxxx.img</code> из папки <code>Download</code> обратно на ПК.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="step-head"><span class="step-num">4</span>Запись патченного образа обратно</div>
+      <div class="muted">Вы можете залить пропатченный образ либо через <b>MTKClient</b> (в выключенном состоянии, как на шаге 2), либо через <b>Fastboot</b>:</div>
+      <div style="margin-top:8px;font-size:12.5px;font-weight:700;color:#93c5fd;">Вариант А — через MTKClient (рекомендуется для BL9000):</div>
+      <div class="cmd-box">
+        <pre class="cmd-code" id="guide-write-mtk">python mtk.py w boot_a magisk_patched.img</pre>
+        <button class="copy-mini" onclick="copyElText('guide-write-mtk')">Скопировать</button>
+      </div>
+      <div style="margin-top:10px;font-size:12.5px;font-weight:700;color:#93c5fd;">Вариант Б — через Fastboot:</div>
+      <div class="cmd-box">
+        <pre class="cmd-code" id="guide-write-fb">fastboot flash boot_a magisk_patched.img
+fastboot reboot</pre>
+        <button class="copy-mini" onclick="copyElText('guide-write-fb')">Скопировать</button>
+      </div>
+      <div class="alert alert-warn" style="margin-top:10px;">
+        <strong>Подсказка про слоты A/B на BL9000:</strong><br/>
+        Если ваш телефон обновлялся по воздуху (OTA), активным часто становится слот <b>_b</b>. Если прошить <code>boot_a</code> при активном <code>_b</code>, телефон просто загрузится без рута! Наше приложение на первой вкладке автоматически показывает ваш <b>реальный активный слот</b> и подставляет его во все команды.
+      </div>
+    </div>
+  </section>
+
+  <!-- ВКЛАДКА 3: КОМАНДЫ И СКРИПТЫ -->
+  <section id="tab-scripts" class="tab-panel">
+    <div class="card">
+      <div class="card-title">
+        <span>Генератор скриптов для ПК</span>
+        <span class="badge badge-ok" id="script-slot-badge">Слот _a</span>
+      </div>
+      <div class="muted">Выберите целевой слот и раздел (по умолчанию автоматически выбран ваш активный слот):</div>
+      <div class="slot-selector">
+        <div class="slot-pill selected" id="pill-a" onclick="selectManualSlot('_a')">Слот A (_a)</div>
+        <div class="slot-pill" id="pill-b" onclick="selectManualSlot('_b')">Слот B (_b)</div>
+      </div>
+      <div class="slot-selector">
+        <div class="slot-pill selected" id="pill-boot" onclick="selectPartitionType('boot')">Раздел boot</div>
+        <div class="slot-pill" id="pill-init" onclick="selectPartitionType('init_boot')">Раздел init_boot</div>
+      </div>
+
+      <div style="font-size:13px;font-weight:700;margin-top:8px;">Готовый Windows-скрипт (<code>root_bl9000.bat</code>):</div>
+      <div class="cmd-box">
+        <pre class="cmd-code" id="win-script-preview"></pre>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="saveWinScript()">💾 Сохранить .BAT в телефон</button>
+        <button class="btn btn-secondary" onclick="copyElText('win-script-preview')">📋 Копировать</button>
+      </div>
+
+      <div style="font-size:13px;font-weight:700;margin-top:14px;">Готовый Linux / macOS скрипт (<code>root_bl9000.sh</code>):</div>
+      <div class="cmd-box">
+        <pre class="cmd-code" id="lin-script-preview"></pre>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="saveLinScript()">💾 Сохранить .SH в телефон</button>
+        <button class="btn btn-secondary" onclick="copyElText('lin-script-preview')">📋 Копировать</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>Аварийное восстановление (если бутлуп)</span></div>
+      <div class="muted">Если после прошивки патченного образа телефон циклически перезагружается (например, потребовалось отключить verity в <code>vbmeta</code>):</div>
+      <div class="cmd-box">
+        <pre class="cmd-code" id="rescue-cmd"></pre>
+        <button class="copy-mini" onclick="copyElText('rescue-cmd')">Скопировать команды спасения</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ВКЛАДКА 4: ИНСТРУМЕНТЫ (ПРОВЕРКА BOOT.IMG + ROOT CHECKER) -->
+  <section id="tab-tools" class="tab-panel">
+    <div class="card">
+      <div class="card-title">
+        <span>Анализатор boot.img / init_boot.img</span>
+        <span class="badge badge-info">Безопасность</span>
+      </div>
+      <div class="muted">
+        Перед тем как патчить образ в Magisk или прошивать его в телефон, выберите файл <code>.img</code> в памяти телефона. Приложение проверит сигнатуру заголовка <code>ANDROID!</code>, версию Boot Header, наличие ядра и ramdisk, чтобы вы точно знали, тот ли раздел слили (`boot` или нужен `init_boot`).
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="pickImage()">📂 Выбрать и проверить .img файл</button>
+      </div>
+      <div id="img-inspect-result" style="margin-top:10px;display:none;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Живая проверка Root-доступа (su)</span>
+        <span class="badge badge-warn" id="su-live-badge">Не проверено</span>
+      </div>
+      <div class="muted">
+        Нажмите кнопку ниже после завершения всех шагов: приложение вызовет системный бинарник <code>su -c id</code> (Magisk покажет окно запроса прав суперпользователя).
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="runSuTest()">🛡 Проверить права Superuser (su)</button>
+      </div>
+      <div id="su-test-output" style="margin-top:10px;display:none;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>Официальные инструменты (проверенные ссылки)</span></div>
+      <div class="muted">Качайте утилиты только из официальных открытых репозиториев авторов — никогда не устанавливайте «Magisk» с подозрительных сайтов:</div>
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="openUrl('https://github.com/topjohnwu/Magisk/releases')">🔗 Magisk (GitHub)</button>
+        <button class="btn btn-secondary" onclick="openUrl('https://github.com/bkerler/mtkclient')">🔗 MTKClient (GitHub)</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="openUrl('https://developer.android.com/tools/releases/platform-tools')">🔗 Офиц. ADB &amp; Fastboot</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav class="bottom-nav">
+  <button class="nav-item active" onclick="switchTab('diag', this)">
+    <span class="icon">📡</span><span>Диагностика</span>
+  </button>
+  <button class="nav-item" onclick="switchTab('guide', this)">
+    <span class="icon">📖</span><span>Инструкция</span>
+  </button>
+  <button class="nav-item" onclick="switchTab('scripts', this)">
+    <span class="icon">💻</span><span>Скрипты ПК</span>
+  </button>
+  <button class="nav-item" onclick="switchTab('tools', this)">
+    <span class="icon">🧰</span><span>Проверка</span>
+  </button>
+</nav>
+
+<script>
+  var currentState = {
+    slot: '_a',
+    partBase: 'boot',
+    deviceData: {}
+  };
+
+  function hasBridge() {
+    return typeof window.AndroidBridge !== 'undefined';
+  }
+
+  function switchTab(tabId, btnEl) {
+    var panels = document.querySelectorAll('.tab-panel');
+    for (var i = 0; i < panels.length; i++) panels[i].classList.remove('active');
+    var target = document.getElementById('tab-' + tabId);
+    if (target) target.classList.add('active');
+
+    var navs = document.querySelectorAll('.nav-item');
+    for (var j = 0; j < navs.length; j++) navs[j].classList.remove('active');
+    if (btnEl) btnEl.classList.add('active');
+    window.scrollTo(0, 0);
+  }
+
+  function esc(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function kvRow(k, v) {
+    return '<div class="kv-row"><span class="kv-key">' + esc(k) + '</span><span class="kv-val">' + v + '</span></div>';
+  }
+
+  function refreshAll() {
+    var data = {};
+    if (hasBridge()) {
+      try {
+        data = JSON.parse(window.AndroidBridge.scanDevice());
+      } catch (e) {
+        data = { error: String(e) };
+      }
+    } else {
+      // Демо-данные при открытии в браузере вне телефона
+      data = {
+        manufacturer: 'Blackview',
+        brand: 'Blackview',
+        model: 'BL9000',
+        device: 'BL9000',
+        product: 'BL9000_RU',
+        platform: 'mt6891',
+        socModel: 'MT6891Z/CZA (Dimensity 8020)',
+        displayId: 'BL9000_S1_240222',
+        androidRelease: '14',
+        sdkInt: 34,
+        securityPatch: '2024-05-05',
+        kernelVersion: '5.10.198-android12-9-g...',
+        slotSuffix: '_b',
+        abUpdate: true,
+        vbmetaState: 'locked',
+        flashLocked: '1',
+        verifiedBootState: 'green',
+        bootloaderUnlocked: false,
+        oemUnlockSupported: '1',
+        dynamicPartitions: 'true',
+        adbEnabled: false,
+        devOptionsEnabled: true,
+        suPaths: [],
+        hasSuBinary: false,
+        magiskInstalled: false,
+        isBl9000: true
+      };
+    }
+
+    currentState.deviceData = data;
+    var detectedSlot = (data.slotSuffix === '_b') ? '_b' : '_a';
+    currentState.slot = detectedSlot;
+
+    renderDiagnostics(data);
+    syncCommandsToSlot();
+  }
+
+  function renderDiagnostics(d) {
+    var slotSuffix = d.slotSuffix || '';
+    var targetPart = 'boot' + (slotSuffix ? slotSuffix : '_a');
+    document.getElementById('target-partition-label').textContent = targetPart + ' / init_' + targetPart;
+
+    var abBadge = document.getElementById('ab-badge');
+    var slotExplain = document.getElementById('slot-explain');
+    if (slotSuffix === '_a' || slotSuffix === '_b') {
+      abBadge.textContent = 'Активен слот ' + slotSuffix.toUpperCase();
+      abBadge.className = 'badge badge-ok';
+      slotExplain.innerHTML = 'Система загружена со слота <b>' + esc(slotSuffix) + '</b>. Дампить и прошивать нужно именно раздел <b>boot' + esc(slotSuffix) + '</b> (а не соседний слот!).';
+    } else {
+      abBadge.textContent = 'Слот: стандарт / _a';
+      abBadge.className = 'badge badge-warn';
+      slotExplain.innerHTML = 'Свойство <code>ro.boot.slot_suffix</code> не вернуло суффикс (по умолчанию используем <code>_a</code>; проверьте через <code>fastboot getvar current-slot</code>).';
+    }
+
+    if (d.model) {
+      document.getElementById('hdr-sub').textContent = d.brand + ' ' + d.model + ' • Android ' + (d.androidRelease || '?');
+    }
+
+    var modelBadge = document.getElementById('model-match-badge');
+    if (d.isBl9000) {
+      modelBadge.textContent = 'BL9000 Распознан ✓';
+      modelBadge.className = 'badge badge-ok';
+    } else {
+      modelBadge.textContent = esc(d.model || 'Android');
+      modelBadge.className = 'badge badge-info';
+    }
+
+    var rootBadge = document.getElementById('root-status-badge');
+    if (d.hasSuBinary) {
+      rootBadge.textContent = 'Root найден!';
+      rootBadge.className = 'badge badge-ok';
+    } else if (d.bootloaderUnlocked) {
+      rootBadge.textContent = 'Загрузчик открыт';
+      rootBadge.className = 'badge badge-info';
+    } else {
+      rootBadge.textContent = 'Нужна подготовка';
+      rootBadge.className = 'badge badge-warn';
+    }
+
+    var readyHtml = '';
+    readyHtml += kvRow('1. Меню разработчика', d.devOptionsEnabled
+      ? '<span style="color:#34d399;">Включено ✓</span>'
+      : '<span style="color:#fbbf24;">Выключено (нажмите 7 раз Номер сборки)</span>');
+    readyHtml += kvRow('2. Отладка по USB (ADB)', d.adbEnabled
+      ? '<span style="color:#34d399;">Включена ✓</span>'
+      : '<span style="color:#fbbf24;">Выключена (включите в меню разраб.)</span>');
+    readyHtml += kvRow('3. Загрузчик (Bootloader)', d.bootloaderUnlocked
+      ? '<span style="color:#34d399;">РАЗБЛОКИРОВАН (Orange) ✓</span>'
+      : '<span style="color:#f87171;">Заблокирован (' + esc(d.vbmetaState || d.verifiedBootState || 'locked') + ')</span>');
+    readyHtml += kvRow('4. Поддержка OEM Unlock', d.oemUnlockSupported === '1'
+      ? '<span style="color:#34d399;">Поддерживается ✓</span>'
+      : '<span style="color:#94a3b8;">Проверьте тумблер Заводская разблокировка</span>');
+    readyHtml += kvRow('5. Приложение Magisk', d.magiskInstalled
+      ? '<span style="color:#34d399;">Установлено ✓</span>'
+      : '<span style="color:#fbbf24;">Не установлено</span>');
+    readyHtml += kvRow('6. Бинарник su (Root)', d.hasSuBinary
+      ? '<span style="color:#34d399;">Обнаружен (' + d.suPaths.length + ') ✓</span>'
+      : '<span style="color:#94a3b8;">Пока отсутствует</span>');
+    document.getElementById('readiness-list').innerHTML = readyHtml;
+
+    var propsHtml = '';
+    propsHtml += kvRow('Модель / Устройство', esc((d.manufacturer || '') + ' ' + (d.model || '') + ' (' + (d.device || '') + ')'));
+    propsHtml += kvRow('Платформа / SoC', esc((d.platform || 'mt6891') + (d.socModel ? ' • ' + d.socModel : '')));
+    propsHtml += kvRow('Версия Android', esc((d.androidRelease || '') + ' (SDK ' + (d.sdkInt || '') + ')'));
+    propsHtml += kvRow('Номер сборки ROM', esc(d.displayId || '—'));
+    propsHtml += kvRow('Патч безопасности', esc(d.securityPatch || '—'));
+    propsHtml += kvRow('Активный слот', esc(d.slotSuffix || 'нет / _a'));
+    propsHtml += kvRow('Dynamic Partitions', esc(d.dynamicPartitions || 'true'));
+    propsHtml += kvRow('Ядро Linux', esc(d.kernelVersion || '—'));
+    document.getElementById('device-props-list').innerHTML = propsHtml;
+  }
+
+  function selectManualSlot(slot) {
+    currentState.slot = slot;
+    syncCommandsToSlot();
+  }
+
+  function selectPartitionType(partBase) {
+    currentState.partBase = partBase;
+    syncCommandsToSlot();
+  }
+
+  function syncCommandsToSlot() {
+    var s = currentState.slot;
+    var p = currentState.partBase;
+    var fullPart = p + s;
+
+    document.getElementById('pill-a').className = 'slot-pill' + (s === '_a' ? ' selected' : '');
+    document.getElementById('pill-b').className = 'slot-pill' + (s === '_b' ? ' selected' : '');
+    document.getElementById('pill-boot').className = 'slot-pill' + (p === 'boot' ? ' selected' : '');
+    document.getElementById('pill-init').className = 'slot-pill' + (p === 'init_boot' ? ' selected' : '');
+    document.getElementById('script-slot-badge').textContent = fullPart;
+
+    document.getElementById('guide-part-1').textContent = 'boot' + s;
+    document.getElementById('guide-part-2').textContent = 'boot' + s;
+    document.getElementById('guide-dump-cmd').textContent =
+      'python mtk.py r boot' + s + ',init_boot' + s + ',vbmeta' + s + ' boot' + s + '.img,init_boot' + s + '.img,vbmeta' + s + '.img';
+    document.getElementById('guide-write-mtk').textContent =
+      'python mtk.py w ' + fullPart + ' magisk_patched.img';
+    document.getElementById('guide-write-fb').textContent =
+      'fastboot flash ' + fullPart + ' magisk_patched.img\nfastboot reboot';
+
+    var buildId = (currentState.deviceData && currentState.deviceData.displayId) ? currentState.deviceData.displayId : 'BL9000';
+
+    var winBat = [
+      '@echo off',
+      'chcp 65001 >nul',
+      'echo ======================================================',
+      'echo  Blackview BL9000 Root Helper Script (' + buildId + ')',
+      'echo  Активный слот: ' + s + ' ^| Целевой раздел: ' + fullPart,
+      'echo ======================================================',
+      'echo.',
+      'echo [1] Слив резервной копии ' + fullPart + ' и vbmeta' + s + ' через MTKClient',
+      'echo Выключите телефон, зажмите Громкость+ и Громкость- и подключите USB!',
+      'python mtk.py r boot' + s + ',init_boot' + s + ',vbmeta' + s + ' backup_boot' + s + '.img,backup_init_boot' + s + '.img,backup_vbmeta' + s + '.img',
+      'echo.',
+      'echo [2] Скопируйте backup_' + fullPart + '.img на телефон, пропатчите в Magisk',
+      'echo     и положите результат рядом под именем magisk_patched.img',
+      'pause',
+      'if not exist magisk_patched.img (',
+      '  echo ОШИБКА: Файл magisk_patched.img не найден в текущей папке!',
+      '  pause',
+      '  exit /b 1',
+      ')',
+      'echo [3] Запись magisk_patched.img в раздел ' + fullPart + '...',
+      'echo Снова выключите телефон и зажмите Громкость+ и Громкость- при подключении:',
+      'python mtk.py w ' + fullPart + ' magisk_patched.img',
+      'echo Готово! Включайте телефон и проверяйте права Superuser в Magisk.',
+      'pause'
+    ].join('\r\n');
+
+    var linSh = [
+      '#!/usr/bin/env bash',
+      'set -e',
+      'echo "=== Blackview BL9000 Root Helper (' + buildId + ') ==="',
+      'echo "Активный слот: ' + s + ' | Целевой раздел: ' + fullPart + '"',
+      '',
+      'echo "[1] Слив бэкапа boot' + s + ', init_boot' + s + ', vbmeta' + s + ' (выключите телефон, зажмите Vol+ и Vol-)..."',
+      'python3 mtk.py r boot' + s + ',init_boot' + s + ',vbmeta' + s + ' backup_boot' + s + '.img,backup_init_boot' + s + '.img,backup_vbmeta' + s + '.img',
+      '',
+      'echo "[2] Пропатчите backup_' + fullPart + '.img в Magisk на телефоне и сохраните сюда как magisk_patched.img"',
+      'read -p "Нажмите Enter, когда magisk_patched.img будет в этой папке..."',
+      '[ -f magisk_patched.img ] || { echo "Файл magisk_patched.img не найден!"; exit 1; }',
+      '',
+      'echo "[3] Запись magisk_patched.img в ' + fullPart + '..."',
+      'python3 mtk.py w ' + fullPart + ' magisk_patched.img',
+      'echo "Готово! Перезагрузите телефон."'
+    ].join('\n');
+
+    var rescue = [
+      '# 1. Возврат оригинального стокового образа через MTKClient (в режиме BROM):',
+      'python mtk.py w ' + fullPart + ' backup_' + fullPart + '.img',
+      '',
+      '# 2. Или если телефон не грузится из-за AVB проверки vbmeta (через Fastboot):',
+      'fastboot --disable-verity --disable-verification flash vbmeta' + s + ' backup_vbmeta' + s + '.img',
+      'fastboot flash ' + fullPart + ' magisk_patched.img',
+      'fastboot reboot'
+    ].join('\n');
+
+    document.getElementById('win-script-preview').textContent = winBat;
+    document.getElementById('lin-script-preview').textContent = linSh;
+    document.getElementById('rescue-cmd').textContent = rescue;
+  }
+
+  function copyCmd(txt) {
+    if (hasBridge()) {
+      window.AndroidBridge.copyText('BL9000 Command', txt);
+    } else if (navigator.clipboard) {
+      navigator.clipboard.writeText(txt);
+      alert('Скопировано!');
+    }
+  }
+
+  function copyElText(id) {
+    var el = document.getElementById(id);
+    if (el) copyCmd(el.textContent);
+  }
+
+  function openDevSettings() {
+    if (hasBridge()) window.AndroidBridge.openDeveloperSettings();
+  }
+
+  function openAboutPhone() {
+    if (hasBridge()) window.AndroidBridge.openDeviceInfoSettings();
+  }
+
+  function openUrl(u) {
+    if (hasBridge()) window.AndroidBridge.openExternalUrl(u);
+    else window.open(u, '_blank');
+  }
+
+  function saveWinScript() {
+    var txt = document.getElementById('win-script-preview').textContent;
+    var name = 'root_bl9000' + currentState.slot + '.bat';
+    if (hasBridge()) window.AndroidBridge.saveScriptFile(name, txt);
+    else copyCmd(txt);
+  }
+
+  function saveLinScript() {
+    var txt = document.getElementById('lin-script-preview').textContent;
+    var name = 'root_bl9000' + currentState.slot + '.sh';
+    if (hasBridge()) window.AndroidBridge.saveScriptFile(name, txt);
+    else copyCmd(txt);
+  }
+
+  function pickImage() {
+    if (hasBridge()) {
+      window.AndroidBridge.pickBootImageForCheck();
+    } else {
+      alert('Выбор локального .img файла работает внутри установленного APK на Android.');
+    }
+  }
+
+  window.onBootImageInspected = function(rawJson) {
+    var box = document.getElementById('img-inspect-result');
+    box.style.display = 'block';
+    try {
+      var r = JSON.parse(rawJson);
+      if (!r.ok) {
+        box.innerHTML = '<div class="alert alert-danger">Ошибка: ' + esc(r.error) + '</div>';
+        return;
+      }
+      var sizeMb = r.fileSize > 0 ? (r.fileSize / (1024 * 1024)).toFixed(2) + ' МБ (' + r.fileSize + ' байт)' : 'неизвестно';
+      var cls = r.valid ? 'alert-info' : 'alert-danger';
+      var html = '<div class="alert ' + cls + '"><strong>' + esc(r.summary) + '</strong></div>';
+      html += '<div class="kv-grid">';
+      html += kvRow('Файл', esc(r.fileName));
+      html += kvRow('Размер файла', esc(sizeMb));
+      html += kvRow('Тип / Magic', esc((r.type || '') + ' (' + (r.magic || '') + ')'));
+      if (r.headerVersion !== undefined) html += kvRow('Boot Header Version', 'v' + esc(r.headerVersion));
+      if (r.kernelSize !== undefined) html += kvRow('Размер ядра (Kernel)', esc(r.kernelSize + ' байт'));
+      if (r.ramdiskSize !== undefined) html += kvRow('Размер Ramdisk', esc(r.ramdiskSize + ' байт'));
+      if (r.osVersion) html += kvRow('OS / Patch в заголовке', esc(r.osVersion + ' / ' + r.osPatchLevel));
+      if (r.cmdline) html += kvRow('Cmdline', esc(r.cmdline));
+      html += '</div>';
+      box.innerHTML = html;
+    } catch (e) {
+      box.innerHTML = '<div class="alert alert-danger">Ошибка разбора результата: ' + esc(e) + '</div>';
+    }
+  };
+
+  function runSuTest() {
+    var outBox = document.getElementById('su-test-output');
+    var badge = document.getElementById('su-live-badge');
+    outBox.style.display = 'block';
+    if (!hasBridge()) {
+      outBox.innerHTML = '<div class="alert alert-warn">Проверка <code>su</code> доступна на самом телефоне после установки APK.</div>';
+      return;
+    }
+    try {
+      var r = JSON.parse(window.AndroidBridge.testSuExecution());
+      if (r.granted) {
+        badge.textContent = 'ROOT АКТИВЕН ✓';
+        badge.className = 'badge badge-ok';
+        outBox.innerHTML = '<div class="alert alert-info"><strong>Поздравляем! Полноценный Root-доступ получен!</strong><br/>Ответ ядра: <code>' + esc(r.output) + '</code></div>';
+      } else {
+        badge.textContent = 'Нет Root';
+        badge.className = 'badge badge-err';
+        outBox.innerHTML = '<div class="alert alert-warn"><strong>Команда su не дала uid=0.</strong><br/>Ответ: <code>' + esc(r.output) + '</code><br/>Если вы ещё не прошили патченный образ — следуйте вкладке «Инструкция». Если уже прошили — откройте Magisk и проверьте вкладку Superuser.</div>';
+      }
+    } catch (e) {
+      outBox.innerHTML = '<div class="alert alert-danger">Ошибка вызова: ' + esc(e) + '</div>';
+    }
+  }
+
+  refreshAll();
+</script>
+</body>
+</html>

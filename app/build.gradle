@@ -1,0 +1,54 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.rootbl9000.assistant'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.rootbl9000.assistant"
+        minSdk 26
+        targetSdk 34
+        versionCode 100
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        release {
+            // In GitHub Actions / local build, falls back to debug keystore or generated release keystore if provided
+            storeFile file(System.getenv("KEYSTORE_PATH") ?: "${rootProject.projectDir}/keystore/bl9000.jks")
+            storePassword System.getenv("KEYSTORE_PASSWORD") ?: "bl9000root"
+            keyAlias System.getenv("KEY_ALIAS") ?: "bl9000"
+            keyPassword System.getenv("KEY_PASSWORD") ?: "bl9000root"
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ""
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // Pure Android SDK (zero external bloat, fast build, rock-solid compatibility on DokeOS 4.0 / Android 13-14)
+}
