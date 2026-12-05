@@ -49,6 +49,23 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk dist/BL9000-Root-Assistant-v1.1.0-debug.apk
           ls -lh dist/
 
+      - name: Publish signed release APK to the current branch
+        if: github.event_name == 'push'
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          mkdir -p releases
+          cp dist/BL9000-Root-Assistant-v1.1.0-release.apk releases/BL9000-Root-Assistant-v1.1.0.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add releases/BL9000-Root-Assistant-v1.1.0.apk
+          if git diff --cached --quiet; then
+            echo "Release APK unchanged; nothing to publish."
+          else
+            git commit -m "build: publish BL9000 Root Assistant v1.1.0 APK"
+            git push origin "HEAD:${BRANCH_NAME}"
+          fi
+
       - name: Upload Signed Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
