@@ -30,6 +30,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -50,21 +51,25 @@ public class MainActivity extends Activity {
     private static final int REQ_SAVE_SCRIPT = 1002;
     private static final int REQ_INSTALL_PERMISSION = 1003;
     static final String EXTRA_TOOL_ID = "com.rootbl9000.assistant.extra.TOOL_ID";
+    private static final String UPDATE_MANIFEST_URL =
+            "https://github.com/AlfaGideon/RootBL9000/raw/main/releases/update.json";
+    private static final String UPDATE_APK_PREFIX =
+            "https://github.com/AlfaGideon/RootBL9000/raw/main/releases/";
 
     // The selected releases are pinned (not a moving "latest" URL) and verified by SHA-256.
     private static final ToolRelease[] OFFICIAL_TOOL_RELEASES = new ToolRelease[]{
             new ToolRelease("magisk", "Magisk", "v30.7", "com.topjohnwu.magisk",
                     "Magisk-v30.7.apk",
                     "https://github.com/topjohnwu/Magisk/releases/download/v30.7/Magisk-v30.7.apk",
-                    "e0d32d2123532860f97123d927b1bb86c4e08e6fd8a48bfc6b5bee0afae9ebd5", 11613864L),
+                    "e0d32d2123532860f97123d927b1bb86c4e08e6fd8a48bfc6b5bee0afae9ebd5", 11613864L, 0L),
             new ToolRelease("kernelsu", "KernelSU", "v3.3.0", "me.weishu.kernelsu",
                     "KernelSU_v3.3.0_32601-release.apk",
                     "https://github.com/tiann/KernelSU/releases/download/v3.3.0/KernelSU_v3.3.0_32601-release.apk",
-                    "c197060ecb89702e7d54a4c95e29cf5e8d97369bbbb436979ab7fd6bcde7b077", 10777987L),
+                    "c197060ecb89702e7d54a4c95e29cf5e8d97369bbbb436979ab7fd6bcde7b077", 10777987L, 0L),
             new ToolRelease("apatch", "APatch", "11282", "me.bmax.apatch",
                     "APatch_11282_e8e4651_HEAD-release-signed.apk",
                     "https://github.com/bmax121/APatch/releases/download/11282/APatch_11282_e8e4651_HEAD-release-signed.apk",
-                    "d6bf0dbcab95fb9a3aa111c35efd945267bcce3a41377c3297c3c1a9eab421a5", 6716426L)
+                    "d6bf0dbcab95fb9a3aa111c35efd945267bcce3a41377c3297c3c1a9eab421a5", 6716426L, 0L)
     };
 
     private static volatile MainActivity resumedActivity;
@@ -76,6 +81,8 @@ public class MainActivity extends Activity {
     private String pendingScriptContent = "";
     private File pendingInstallApk;
     private ToolRelease pendingInstallTool;
+    private volatile ToolRelease availableAssistantUpdate;
+    private volatile boolean updateCheckRunning;
 
     private static final class ToolRelease {
         final String id;
@@ -86,9 +93,11 @@ public class MainActivity extends Activity {
         final String downloadUrl;
         final String sha256;
         final long expectedSize;
+        final long expectedVersionCode;
 
         ToolRelease(String id, String name, String version, String packageName,
-                    String fileName, String downloadUrl, String sha256, long expectedSize) {
+                    String fileName, String downloadUrl, String sha256, long expectedSize,
+                    long expectedVersionCode) {
             this.id = id;
             this.name = name;
             this.version = version;
@@ -97,6 +106,7 @@ public class MainActivity extends Activity {
             this.downloadUrl = downloadUrl;
             this.sha256 = sha256;
             this.expectedSize = expectedSize;
+            this.expectedVersionCode = expectedVersionCode;
         }
     }
 
@@ -244,9 +254,140 @@ public class MainActivity extends Activity {
         });
     }
 
+    private long getInstalledAppVersionCode() throws Exception {
+        return getPackageInfoVersionCode(getPackageManager().getPackageInfo(getPackageName(), 0));
+    }
+
+    private long getPackageInfoVersionCode(PackageInfo packageInfo) {
+        if (Build.VERSION.SDK_INT >= 28) return packageInfo.getLongVersionCode();
+        return packageInfo.versionCode;
+    }
+
+    private String getInstalledAppVersionName() {
+        try {
+            String versionName = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return versionName != null ? versionName : "unknown";
+        } catch (Exception ignored) {
+            return "unknown";
+        }
+    }
+
+    private boolean isTrustedGitHubResponse(HttpURLConnection connection) {
+        if (connection == null || connection.getURL() == null
+                || !"https".equalsIgnoreCase(connection.getURL().getProtocol())) return false;
+        String host = connection.getURL().getHost();
+        return "github.com".equalsIgnoreCase(host)
+                || "raw.githubusercontent.com".equalsIgnoreCase(host);
+    }
+
+    private boolean archiveVersionMatches(ToolRelease tool, PackageInfo archiveInfo) {
+        if (archiveInfo == null || !tool.packageName.equals(archiveInfo.packageName)) return false;
+        if (tool.expectedVersionCode > 0L
+                && getPackageInfoVersionCode(archiveInfo) != tool.expectedVersionCode) return false;
+        return !"assistant-update".equals(tool.id)
+                || tool.version.equals(archiveInfo.versionName);
+    }
+
+    private void checkForAssistantUpdates() {
+        synchronized (this) {
+            if (updateCheckRunning) return;
+            updateCheckRunning = true;
+        }
+        availableAssistantUpdate = null;
+        notifyToolStatus("assistant-update", "checking", 0, "Проверяю доступность обновления…");
+        Thread worker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection connection = null;
+                try {
+                    connection = (HttpURLConnection) new URL(UPDATE_MANIFEST_URL).openConnection();
+                    connection.setInstanceFollowRedirects(true);
+                    connection.setConnectTimeout(20000);
+                    connection.setReadTimeout(20000);
+                    connection.setUseCaches(false);
+                    connection.setRequestProperty("Cache-Control", "no-cache");
+                    connection.setRequestProperty("User-Agent", "BL9000-Root-Assistant/1.2.0");
+                    connection.setRequestProperty("Accept", "application/json");
+                    int responseCode = connection.getResponseCode();
+                    if (responseCode != HttpURLConnection.HTTP_OK) {
+                        throw new Exception("Сервер обновлений ответил HTTP " + responseCode + ".");
+                    }
+                    if (!isTrustedGitHubResponse(connection)) {
+                        throw new Exception("Манифест обновления перенаправлен на недоверенный адрес.");
+                    }
+
+                    ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                    InputStream input = connection.getInputStream();
+                    try {
+                        byte[] chunk = new byte[4096];
+                        int read;
+                        int total = 0;
+                        while ((read = input.read(chunk)) != -1) {
+                            total += read;
+                            if (total > 65536) throw new Exception("Манифест обновления слишком большой.");
+                            buffer.write(chunk, 0, read);
+                        }
+                    } finally {
+                        try { input.close(); } catch (Exception ignored) { }
+                    }
+
+                    JSONObject manifest = new JSONObject(new String(buffer.toByteArray(), "UTF-8"));
+                    String packageName = manifest.optString("packageName", "");
+                    long targetVersionCode = manifest.optLong("versionCode", -1L);
+                    String versionName = manifest.optString("versionName", "");
+                    String fileName = manifest.optString("fileName", "");
+                    String apkUrl = manifest.optString("apkUrl", "");
+                    String sha256 = manifest.optString("sha256", "");
+                    long size = manifest.optLong("size", -1L);
+
+                    if (!getPackageName().equals(packageName)) {
+                        throw new Exception("Манифест относится к другому Android-приложению.");
+                    }
+                    if (targetVersionCode <= 0 || versionName.length() > 64
+                            || !versionName.matches("[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}")) {
+                        throw new Exception("В манифесте некорректно указана версия приложения.");
+                    }
+                    if (!fileName.matches("[A-Za-z0-9._-]+\\.apk")
+                            || !apkUrl.equals(UPDATE_APK_PREFIX + fileName)) {
+                        throw new Exception("Ссылка обновления не совпадает с разрешённым путём репозитория.");
+                    }
+                    if (!sha256.matches("(?i)[0-9a-f]{64}")) {
+                        throw new Exception("В манифесте некорректная SHA-256.");
+                    }
+                    if (size <= 0 || size > 200L * 1024L * 1024L) {
+                        throw new Exception("В манифесте некорректный размер APK.");
+                    }
+                    if (targetVersionCode <= getInstalledAppVersionCode()) {
+                        notifyToolStatus("assistant-update", "current", 0,
+                                "Установлена последняя опубликованная версия (" + getInstalledAppVersionName() + ").");
+                        return;
+                    }
+
+                    ToolRelease update = new ToolRelease("assistant-update", "BL9000 Root Помощник",
+                            versionName, packageName, fileName, apkUrl, sha256.toLowerCase(Locale.US),
+                            size, targetVersionCode);
+                    availableAssistantUpdate = update;
+                    notifyToolStatus("assistant-update", "available", 0,
+                            "Доступна версия " + versionName + ". Нажмите «Скачать и установить».");
+                } catch (final Exception e) {
+                    String reason = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                    notifyToolStatus("assistant-update", "error", 0,
+                            "Не удалось проверить обновление: " + reason + " Проверьте интернет и повторите.");
+                } finally {
+                    if (connection != null) connection.disconnect();
+                    synchronized (MainActivity.this) {
+                        updateCheckRunning = false;
+                    }
+                }
+            }
+        }, "assistant-update-check");
+        worker.start();
+    }
+
     private ToolRelease findOfficialTool(String rawId) {
         if (rawId == null) return null;
         String id = rawId.trim().toLowerCase(Locale.US);
+        if ("assistant-update".equals(id)) return availableAssistantUpdate;
         for (ToolRelease tool : OFFICIAL_TOOL_RELEASES) {
             if (tool.id.equals(id)) return tool;
         }
@@ -260,7 +401,9 @@ public class MainActivity extends Activity {
             event.put("status", status);
             event.put("progress", progress);
             event.put("message", message != null ? message : "");
-            sendJsonToJs("window.onOfficialToolEvent", event.toString());
+            String callback = "assistant-update".equals(toolId)
+                    ? "window.onAssistantUpdateEvent" : "window.onOfficialToolEvent";
+            sendJsonToJs(callback, event.toString());
         } catch (Exception ignored) {
         }
     }
@@ -295,7 +438,7 @@ public class MainActivity extends Activity {
                     if (apkFile.isFile() && apkFile.length() == tool.expectedSize
                             && tool.sha256.equals(sha256File(apkFile))) {
                         PackageInfo cachedInfo = getPackageManager().getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
-                        if (cachedInfo != null && tool.packageName.equals(cachedInfo.packageName)) {
+                        if (archiveVersionMatches(tool, cachedInfo)) {
                             final String cachedVersion = cachedInfo.versionName;
                             runOnUiThread(new Runnable() {
                                 @Override
@@ -316,12 +459,15 @@ public class MainActivity extends Activity {
                     connection.setConnectTimeout(25000);
                     connection.setReadTimeout(45000);
                     connection.setUseCaches(false);
-                    connection.setRequestProperty("User-Agent", "BL9000-Root-Assistant/1.1");
+                    connection.setRequestProperty("User-Agent", "BL9000-Root-Assistant/1.2.0");
                     connection.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
 
                     int responseCode = connection.getResponseCode();
                     if (responseCode != HttpURLConnection.HTTP_OK) {
                         throw new Exception("Сервер вернул HTTP " + responseCode + ". Повторите позже.");
+                    }
+                    if ("assistant-update".equals(tool.id) && !isTrustedGitHubResponse(connection)) {
+                        throw new Exception("Ссылка обновления перенаправлена на недоверенный адрес.");
                     }
                     if (connection.getURL() == null || !"https".equalsIgnoreCase(connection.getURL().getProtocol())) {
                         throw new Exception("Ссылка загрузки не использует защищённое HTTPS-соединение.");
@@ -376,9 +522,9 @@ public class MainActivity extends Activity {
                     partFile = null;
 
                     PackageInfo archiveInfo = getPackageManager().getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
-                    if (archiveInfo == null || !tool.packageName.equals(archiveInfo.packageName)) {
+                    if (!archiveVersionMatches(tool, archiveInfo)) {
                         apkFile.delete();
-                        throw new Exception("Пакет внутри APK не совпал с официальным приложением " + tool.name + ".");
+                        throw new Exception("Пакет или версия APK не совпали с ожидаемым релизом " + tool.name + ".");
                     }
                     final String archiveVersion = archiveInfo.versionName;
                     runOnUiThread(new Runnable() {
@@ -439,8 +585,8 @@ public class MainActivity extends Activity {
                 throw new Exception("APK отсутствует или не прошёл повторную проверку SHA-256.");
             }
             PackageInfo archiveInfo = getPackageManager().getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
-            if (archiveInfo == null || !tool.packageName.equals(archiveInfo.packageName)) {
-                throw new Exception("Имя пакета APK не совпало с ожидаемым.");
+            if (!archiveVersionMatches(tool, archiveInfo)) {
+                throw new Exception("Пакет или версия APK не совпали с ожидаемым релизом.");
             }
 
             PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
@@ -740,6 +886,43 @@ public class MainActivity extends Activity {
         return "";
     }
 
+    private int parseBooleanFlag(String rawValue) {
+        if (rawValue == null) return -1;
+        String value = rawValue.trim().toLowerCase(Locale.US);
+        if ("1".equals(value) || "true".equals(value) || "yes".equals(value)
+                || "on".equals(value) || "enabled".equals(value)) return 1;
+        if ("0".equals(value) || "false".equals(value) || "no".equals(value)
+                || "off".equals(value) || "disabled".equals(value)) return 0;
+        return -1;
+    }
+
+    private int readOemUnlockState(String propertyValue) {
+        int propertyState = parseBooleanFlag(propertyValue);
+        if (propertyState >= 0) return propertyState;
+
+        // OEMs vary: Android does not expose the OemLockManager state to ordinary apps.
+        // Read vendor-published settings when available; otherwise keep the state unknown.
+        String[] settingKeys = new String[]{"oem_unlock_enabled", "oem_unlock_allowed"};
+        for (String key : settingKeys) {
+            try {
+                int state = parseBooleanFlag(Settings.Global.getString(getContentResolver(), key));
+                if (state >= 0) return state;
+            } catch (Throwable ignored) {
+            }
+            try {
+                int state = parseBooleanFlag(Settings.Secure.getString(getContentResolver(), key));
+                if (state >= 0) return state;
+            } catch (Throwable ignored) {
+            }
+            try {
+                int state = parseBooleanFlag(Settings.System.getString(getContentResolver(), key));
+                if (state >= 0) return state;
+            } catch (Throwable ignored) {
+            }
+        }
+        return -1;
+    }
+
     private boolean isPackageInstalled(String pkg) {
         try {
             getPackageManager().getPackageInfo(pkg, 0);
@@ -756,6 +939,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void downloadOfficialTool(String toolId) {
             beginOfficialToolDownload(toolId);
+        }
+
+        @JavascriptInterface
+        public void checkForAssistantUpdates() {
+            MainActivity.this.checkForAssistantUpdates();
+        }
+
+        @JavascriptInterface
+        public void installAssistantUpdate() {
+            beginOfficialToolDownload("assistant-update");
         }
 
         @JavascriptInterface
@@ -787,6 +980,10 @@ public class MainActivity extends Activity {
                 String verifiedBootState = getSystemProp("ro.boot.verifiedbootstate");
                 String oemUnlockSupported = getSystemProp("ro.oem_unlock_supported");
                 String oemUnlockAllowed = getSystemProp("sys.oem_unlock_allowed");
+                if (oemUnlockAllowed.isEmpty()) oemUnlockAllowed = getSystemProp("persist.sys.oem_unlock_allowed");
+                if (oemUnlockAllowed.isEmpty()) oemUnlockAllowed = getSystemProp("ro.boot.oem_unlock_allowed");
+                int oemUnlockState = readOemUnlockState(oemUnlockAllowed);
+                int oemUnlockSupportedState = parseBooleanFlag(oemUnlockSupported);
                 String dynamicPartitions = getSystemProp("ro.boot.dynamic_partitions");
                 String platform = getSystemProp("ro.board.platform");
                 String socModel = getSystemProp("ro.soc.model");
@@ -852,6 +1049,7 @@ public class MainActivity extends Activity {
                 json.put("displayId", displayId);
                 json.put("fingerprint", fingerprint);
                 json.put("androidRelease", Build.VERSION.RELEASE);
+                json.put("appVersion", BuildConfig.VERSION_NAME);
                 json.put("sdkInt", Build.VERSION.SDK_INT);
                 json.put("securityPatch", securityPatch);
                 json.put("kernelVersion", kernelVersion);
@@ -864,7 +1062,11 @@ public class MainActivity extends Activity {
                 json.put("verifiedBootState", verifiedBootState);
                 json.put("bootloaderUnlocked", bootloaderUnlocked);
                 json.put("oemUnlockSupported", oemUnlockSupported);
+                json.put("oemUnlockSupportedState", oemUnlockSupportedState);
                 json.put("oemUnlockAllowed", oemUnlockAllowed);
+                json.put("oemUnlockState", oemUnlockState);
+                json.put("oemUnlockStateKnown", oemUnlockState >= 0);
+                json.put("oemUnlockEnabled", oemUnlockState == 1);
                 json.put("dynamicPartitions", dynamicPartitions);
 
                 json.put("adbEnabled", adbEnabled == 1);

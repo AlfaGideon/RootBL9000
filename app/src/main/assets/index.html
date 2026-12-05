@@ -357,10 +357,25 @@
 
     <div class="card">
       <div class="card-title">
+        <span>Обновление приложения по воздуху</span>
+        <span class="badge badge-info" id="assistant-version-badge">v1.2.0</span>
+      </div>
+      <div class="muted">Проверка версии выполняется внутри помощника. Доступный APK скачивается напрямую, проверяется по размеру, SHA-256 и версии, затем Android открывает системное подтверждение установки.</div>
+      <div class="btn-row">
+        <button class="btn btn-secondary" id="assistant-update-check" onclick="checkForAssistantUpdates()">↻ Проверить обновление</button>
+        <button class="btn btn-primary" id="assistant-update-install" onclick="installAssistantUpdate()" disabled>⬇ Скачать и установить</button>
+      </div>
+      <div class="tool-progress" id="assistant-update-progress"><div class="tool-progress-bar" id="assistant-update-progress-bar"></div></div>
+      <div class="tool-status" id="assistant-update-status" aria-live="polite">Нажмите «Проверить обновление». Установка всегда требует подтверждения Android.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
         <span>Готовность к получению Root</span>
         <span class="badge badge-warn" id="root-status-badge">Проверка...</span>
       </div>
       <div class="kv-grid" id="readiness-list"></div>
+      <div class="muted" style="margin-top:8px;">Статус OEM Unlock считывается по доступным свойствам и настройкам прошивки. Если производитель скрывает тумблер от сторонних приложений, помощник покажет «состояние недоступно», а не будет ошибочно считать его выключенным.</div>
       <div class="btn-row">
         <button class="btn btn-primary" onclick="openDevSettings()">⚙ Для разработчиков</button>
         <button class="btn btn-secondary" onclick="openAboutPhone()">📱 О телефоне (7 тапов)</button>
@@ -605,6 +620,7 @@ fastboot reboot</pre>
     partBase: 'boot',
     deviceData: {}
   };
+  var assistantUpdateAvailable = false;
 
   function hasBridge() {
     return typeof window.AndroidBridge !== 'undefined';
@@ -647,6 +663,7 @@ fastboot reboot</pre>
       data = {
         manufacturer: 'Blackview',
         brand: 'Blackview',
+        appVersion: '1.2.0',
         model: 'BL9000',
         device: 'BL9000',
         product: 'BL9000_RU',
@@ -664,6 +681,11 @@ fastboot reboot</pre>
         verifiedBootState: 'green',
         bootloaderUnlocked: false,
         oemUnlockSupported: '1',
+        oemUnlockSupportedState: 1,
+        oemUnlockAllowed: '1',
+        oemUnlockState: 1,
+        oemUnlockStateKnown: true,
+        oemUnlockEnabled: true,
         dynamicPartitions: 'true',
         adbEnabled: false,
         devOptionsEnabled: true,
@@ -675,6 +697,8 @@ fastboot reboot</pre>
     }
 
     currentState.deviceData = data;
+    var appVersionBadge = document.getElementById('assistant-version-badge');
+    if (appVersionBadge && data.appVersion) appVersionBadge.textContent = 'v' + data.appVersion;
     var detectedSlot = (data.slotSuffix === '_b') ? '_b' : '_a';
     currentState.slot = detectedSlot;
 
@@ -734,9 +758,21 @@ fastboot reboot</pre>
     readyHtml += kvRow('3. Загрузчик (Bootloader)', d.bootloaderUnlocked
       ? '<span style="color:#34d399;">РАЗБЛОКИРОВАН (Orange) ✓</span>'
       : '<span style="color:#f87171;">Заблокирован (' + esc(d.vbmetaState || d.verifiedBootState || 'locked') + ')</span>');
-    readyHtml += kvRow('4. Поддержка OEM Unlock', d.oemUnlockSupported === '1'
-      ? '<span style="color:#34d399;">Поддерживается ✓</span>'
-      : '<span style="color:#94a3b8;">Проверьте тумблер Заводская разблокировка</span>');
+    var oemState = Number(d.oemUnlockState);
+    var oemSupportState = Number(d.oemUnlockSupportedState);
+    var oemUnlockStatus;
+    if (oemState === 1 || d.oemUnlockEnabled === true) {
+      oemUnlockStatus = '<span style="color:#34d399;">Тумблер включён ✓</span>';
+    } else if (oemState === 0 && d.oemUnlockStateKnown !== false) {
+      oemUnlockStatus = '<span style="color:#fbbf24;">Поддерживается, но тумблер выключен</span>';
+    } else if (oemSupportState === 1) {
+      oemUnlockStatus = '<span style="color:#38bdf8;">Поддерживается; прошивка не раскрыла приложению состояние тумблера</span>';
+    } else if (oemSupportState === 0) {
+      oemUnlockStatus = '<span style="color:#f87171;">Прошивка сообщает, что OEM Unlock не поддерживается</span>';
+    } else {
+      oemUnlockStatus = '<span style="color:#94a3b8;">Состояние недоступно для чтения; проверьте раздел «Для разработчиков»</span>';
+    }
+    readyHtml += kvRow('4. Заводская разблокировка (OEM Unlock)', oemUnlockStatus);
     readyHtml += kvRow('5. Приложение Magisk', d.magiskInstalled
       ? '<span style="color:#34d399;">Установлено ✓</span>'
       : '<span style="color:#fbbf24;">Не установлено</span>');
@@ -920,6 +956,69 @@ fastboot reboot</pre>
       }
     } catch (e) {
       // Ignore a malformed progress event; never interrupt the native installation flow.
+    }
+  };
+
+  function checkForAssistantUpdates() {
+    if (!hasBridge()) {
+      alert('Проверка обновлений доступна в установленном Android-приложении.');
+      return;
+    }
+    assistantUpdateAvailable = false;
+    document.getElementById('assistant-update-install').disabled = true;
+    document.getElementById('assistant-update-check').disabled = true;
+    document.getElementById('assistant-update-status').textContent = 'Проверяю доступность обновления…';
+    window.AndroidBridge.checkForAssistantUpdates();
+  }
+
+  function installAssistantUpdate() {
+    if (!hasBridge()) {
+      alert('Установка обновления доступна в установленном Android-приложении.');
+      return;
+    }
+    if (!assistantUpdateAvailable) return;
+    window.AndroidBridge.installAssistantUpdate();
+  }
+
+  window.onAssistantUpdateEvent = function(rawJson) {
+    try {
+      var event = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+      var status = document.getElementById('assistant-update-status');
+      var checkButton = document.getElementById('assistant-update-check');
+      var installButton = document.getElementById('assistant-update-install');
+      var progress = document.getElementById('assistant-update-progress');
+      var bar = document.getElementById('assistant-update-progress-bar');
+      if (!status || !checkButton || !installButton) return;
+
+      if (event.status === 'available') assistantUpdateAvailable = true;
+      if (event.status === 'current' || event.status === 'installed') assistantUpdateAvailable = false;
+      status.textContent = event.message || '';
+      var busy = event.status === 'checking' || event.status === 'downloading' ||
+        event.status === 'verified' || event.status === 'permission' || event.status === 'installing';
+      checkButton.disabled = busy;
+      installButton.disabled = busy || !assistantUpdateAvailable;
+
+      if (event.status === 'downloading' || event.status === 'verified' || event.status === 'installing') {
+        if (progress) progress.style.display = 'block';
+        if (bar) bar.style.width = (event.progress || 0) + '%';
+      } else if (progress) {
+        progress.style.display = 'none';
+      }
+
+      if (event.status === 'error') {
+        status.style.color = '#fca5a5';
+        installButton.textContent = assistantUpdateAvailable ? '↻ Повторить установку обновления' : '⬇ Скачать и установить';
+      } else if (event.status === 'installed') {
+        status.style.color = '#6ee7b7';
+        installButton.textContent = '✓ Установлено';
+      } else {
+        status.style.color = event.status === 'available' ? '#6ee7b7' : '#94a3b8';
+        installButton.textContent = event.status === 'available'
+          ? '⬇ Скачать и установить обновление'
+          : busy ? '⏳ Подготовка обновления…' : '⬇ Скачать и установить';
+      }
+    } catch (e) {
+      // Ignore malformed events; the native package installer remains authoritative.
     }
   };
 

@@ -1,11 +1,27 @@
-# Ignore Gradle cache & temporary build dirs
+# Gradle and local IDE state
 .gradle/
 app/build/
 build/
+dist/
+__pycache__/
+*.py[cod]
 local.properties
 *.iml
 .idea/
 .DS_Store
 
-# Keep release/compiled APKs tracked or in releases/ if desired
+# Never commit Android signing material
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.pk8
+*.p8
+*.pem
+
+# The rotation lineage contains public signing history, not private key material.
+!keystore/signing-lineage.bin
+
+# Release APKs are intentionally published under releases/ by CI.
 !releases/*.apk

@@ -8,23 +8,14 @@ android {
 
     defaultConfig {
         applicationId "com.rootbl9000.assistant"
-        minSdk 26
+        minSdk 28
         targetSdk 34
-        versionCode 101
-        versionName "1.1.0"
+        versionCode 103
+        versionName "1.2.0"
     }
 
-    signingConfigs {
-        release {
-            // In GitHub Actions / local build, falls back to debug keystore or generated release keystore if provided
-            storeFile file(System.getenv("KEYSTORE_PATH") ?: "${rootProject.projectDir}/keystore/bl9000.jks")
-            storePassword System.getenv("KEYSTORE_PASSWORD") ?: "bl9000root"
-            keyAlias System.getenv("KEY_ALIAS") ?: "bl9000"
-            keyPassword System.getenv("KEY_PASSWORD") ?: "bl9000root"
-            enableV1Signing true
-            enableV2Signing true
-            enableV3Signing true
-        }
+    buildFeatures {
+        buildConfig true
     }
 
     buildTypes {
@@ -34,7 +25,8 @@ android {
         release {
             minifyEnabled false
             shrinkResources false
-            signingConfig signingConfigs.release
+            // Release APKs are aligned and signed by the GitHub Actions workflow.
+            // No signing key or default password is stored in this Gradle file.
         }
     }
 

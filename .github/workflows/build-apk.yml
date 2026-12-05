@@ -3,75 +3,528 @@ name: Build BL9000 Root Assistant APK
 on:
   push:
     branches:
-      - "**"
+      - main
+    paths-ignore:
+      - "releases/**"
+      - "keystore/signing-lineage.bin"
   pull_request:
     branches:
       - main
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-apk:
-    name: Compile & Sign Android APK (API 34)
+    name: Build unsigned APKs
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
-      - name: Checkout repository
+      - name: Checkout source
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          distribution: temurin
+          java-version: "17"
 
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: "8.9"
 
-      - name: Accept Android SDK Licenses & Prepare SDK
+      - name: Accept Android SDK licenses and prepare SDK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          SDKMANAGER=$(find "$SDK_DIR/cmdline-tools" -name sdkmanager | head -n 1)
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$SDK_DIR" ]]; then
+            echo "::error::Android SDK path is not configured on this runner."
+            exit 1
+          fi
+          SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            echo "::error::Could not find sdkmanager in the Android SDK."
+            exit 1
+          fi
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Build Signed Release & Debug APKs
+      - name: Build debug and unsigned release APKs
         run: |
-          gradle assembleRelease assembleDebug --no-daemon --stacktrace
+          set -euo pipefail
+          gradle assembleDebug assembleRelease --no-daemon --stacktrace
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/BL9000-Root-Assistant-v1.1.0-release.apk
-          cp app/build/outputs/apk/debug/app-debug.apk dist/BL9000-Root-Assistant-v1.1.0-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/BL9000-Root-Assistant-debug.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/BL9000-Root-Assistant-unsigned.apk
+          test -s dist/BL9000-Root-Assistant-debug.apk
+          test -s dist/BL9000-Root-Assistant-unsigned.apk
           ls -lh dist/
 
-      - name: Publish signed release APK to the current branch
-        if: github.event_name == 'push'
-        env:
-          BRANCH_NAME: ${{ github.ref_name }}
-        run: |
-          mkdir -p releases
-          cp dist/BL9000-Root-Assistant-v1.1.0-release.apk releases/BL9000-Root-Assistant-v1.1.0.apk
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add releases/BL9000-Root-Assistant-v1.1.0.apk
-          if git diff --cached --quiet; then
-            echo "Release APK unchanged; nothing to publish."
-          else
-            git commit -m "build: publish BL9000 Root Assistant v1.1.0 APK"
-            git push origin "HEAD:${BRANCH_NAME}"
-          fi
-
-      - name: Upload Signed Release APK Artifact
+      - name: Upload unsigned release APK for the protected signing job
         uses: actions/upload-artifact@v4
         with:
-          name: BL9000-Root-Assistant-APK
+          name: BL9000-Root-Assistant-unsigned
+          path: dist/BL9000-Root-Assistant-unsigned.apk
+          if-no-files-found: error
+          retention-days: 2
+
+      - name: Upload debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BL9000-Root-Assistant-debug
+          path: dist/BL9000-Root-Assistant-debug.apk
+          if-no-files-found: warn
+          retention-days: 90
+
+  sign-and-upgrade-test:
+    name: Rotate-sign and verify v1.1.0 upgrades
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository with signing history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Accept Android SDK licenses and prepare build-tools
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$SDK_DIR" ]]; then
+            echo "::error::Android SDK path is not configured on this runner."
+            exit 1
+          fi
+          SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          if [[ -z "$SDKMANAGER" ]]; then
+            echo "::error::Could not find sdkmanager in the Android SDK."
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Download unsigned release APK
+        uses: actions/download-artifact@v4
+        with:
+          name: BL9000-Root-Assistant-unsigned
+          path: dist
+
+      - name: Sign release using the sole protected Actions secret
+        env:
+          ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ANDROID_SIGNING_BUNDLE:-}" ]]; then
+            echo "::error title=Signing secret missing::Create the one GitHub Actions Secret named ANDROID_SIGNING_BUNDLE. See README.md for the local helper."
+            exit 1
+          fi
+
+          umask 077
+          SIGNING_DIR="$RUNNER_TEMP/bl9000-signing"
+          mkdir -p "$SIGNING_DIR"
+          NEW_KEYSTORE="$SIGNING_DIR/new-signing-keystore"
+          NEW_PASSWORD_FILE="$SIGNING_DIR/new-signing-password"
+          NEW_ALIAS_FILE="$SIGNING_DIR/new-signing-alias"
+          python3 - "$SIGNING_DIR" <<'PY'
+          import base64
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          signing_dir = Path(sys.argv[1])
+          try:
+              bundle = json.loads(os.environ["ANDROID_SIGNING_BUNDLE"])
+          except (KeyError, json.JSONDecodeError) as exc:
+              raise SystemExit("ANDROID_SIGNING_BUNDLE is not valid JSON.") from exc
+          if not isinstance(bundle, dict) or bundle.get("format") != "bl9000-signing-bundle-v1":
+              raise SystemExit("Unsupported ANDROID_SIGNING_BUNDLE format.")
+          keystore_type = bundle.get("keystoreType")
+          if keystore_type not in ("JKS", "PKCS12"):
+              raise SystemExit("Signing bundle has an unsupported keystore type.")
+          encoded_keystore = bundle.get("keystoreBase64")
+          password = bundle.get("password")
+          key_alias = bundle.get("keyAlias", "")
+          if not isinstance(encoded_keystore, str) or not isinstance(password, str) or not password:
+              raise SystemExit("Signing bundle is missing the keystore or passphrase.")
+          if "\n" in password or "\r" in password:
+              raise SystemExit("The passphrase must not contain a newline.")
+          if not isinstance(key_alias, str) or "\n" in key_alias or "\r" in key_alias:
+              raise SystemExit("Signing bundle contains an invalid key alias.")
+          try:
+              keystore = base64.b64decode(encoded_keystore, validate=True)
+          except (ValueError, base64.binascii.Error) as exc:
+              raise SystemExit("Signing bundle keystore data is not valid Base64.") from exc
+          if not keystore:
+              raise SystemExit("Signing bundle contains an empty keystore.")
+          if keystore_type == "JKS" and not keystore.startswith(bytes.fromhex("feedfeed")):
+              raise SystemExit("The bundle says JKS, but its keystore data is not JKS.")
+          if keystore_type == "PKCS12" and not keystore.startswith(b"\x30"):
+              raise SystemExit("The bundle says PKCS12, but its keystore data is not PKCS12.")
+
+          key_path = signing_dir / "new-signing-keystore"
+          password_path = signing_dir / "new-signing-password"
+          alias_path = signing_dir / "new-signing-alias"
+          key_path.write_bytes(keystore)
+          password_path.write_text(password + "\n", encoding="utf-8")
+          alias_path.write_text(key_alias, encoding="utf-8")
+          for path in (key_path, password_path, alias_path):
+              path.chmod(0o600)
+          (signing_dir / "new-signing-keystore-type").write_text(keystore_type, encoding="ascii")
+          PY
+
+          NEW_KEYSTORE_TYPE="$(cat "$SIGNING_DIR/new-signing-keystore-type")"
+          NEW_KEY_ALIAS="$(cat "$NEW_ALIAS_FILE")"
+          NEW_KEY_ALIAS_ARGS=()
+          if [[ -n "$NEW_KEY_ALIAS" ]]; then
+            NEW_KEY_ALIAS_ARGS=(--ks-key-alias "$NEW_KEY_ALIAS")
+          fi
+
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          BUILD_TOOLS="$SDK_DIR/build-tools/34.0.0"
+          ZIPALIGN="$BUILD_TOOLS/zipalign"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          AAPT="$BUILD_TOOLS/aapt"
+          if [[ ! -x "$ZIPALIGN" || ! -x "$APKSIGNER" || ! -x "$AAPT" ]]; then
+            echo "::error::Required Android build-tools binaries are missing."
+            exit 1
+          fi
+
+          if [[ -e "$GITHUB_WORKSPACE/keystore/bl9000.jks" ]]; then
+            echo "::error title=Legacy keystore still in current tree::Remove keystore/bl9000.jks from the release tree; CI reads the old signer from history for one-time lineage creation only."
+            exit 1
+          fi
+          OLD_APK="$GITHUB_WORKSPACE/releases/BL9000-Root-Assistant-v1.1.0.apk"
+          UNSIGNED_APK="$GITHUB_WORKSPACE/dist/BL9000-Root-Assistant-unsigned.apk"
+          ALIGNED_APK="$SIGNING_DIR/BL9000-Root-Assistant-aligned.apk"
+          SIGNED_APK="$GITHUB_WORKSPACE/dist/BL9000-Root-Assistant-signed.apk"
+          test -s "$OLD_APK"
+          test -s "$UNSIGNED_APK"
+          "$APKSIGNER" verify --verbose "$OLD_APK"
+          "$ZIPALIGN" -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+
+          LINEAGE="$GITHUB_WORKSPACE/keystore/signing-lineage.bin"
+          if [[ ! -s "$LINEAGE" ]]; then
+            echo "Creating the one-time lineage from the v1.1.0 signer in repository history."
+            OLD_KEY_COMMIT="$(git log --all --diff-filter=A -1 --format='%H' -- keystore/bl9000.jks)"
+            if [[ -z "$OLD_KEY_COMMIT" ]]; then
+              echo "::error title=Legacy signing key unavailable::The v1.1.0 keystore commit is not reachable. Preserve its history when merging this branch."
+              exit 1
+            fi
+
+            OLD_KEYSTORE="$SIGNING_DIR/old-signing-keystore"
+            LEGACY_BUILD_FILE="$SIGNING_DIR/legacy-app-build.gradle"
+            LEGACY_CONFIG_FILE="$SIGNING_DIR/legacy-signing-config.json"
+            OLD_STORE_PASSWORD_FILE="$SIGNING_DIR/old-store-password"
+            OLD_KEY_PASSWORD_FILE="$SIGNING_DIR/old-key-password"
+            git show "${OLD_KEY_COMMIT}:keystore/bl9000.jks" > "$OLD_KEYSTORE"
+            git show "${OLD_KEY_COMMIT}:app/build.gradle" > "$LEGACY_BUILD_FILE"
+            chmod 600 "$OLD_KEYSTORE" "$LEGACY_BUILD_FILE"
+
+            python3 - "$LEGACY_BUILD_FILE" "$LEGACY_CONFIG_FILE" "$OLD_STORE_PASSWORD_FILE" "$OLD_KEY_PASSWORD_FILE" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          build_file = Path(sys.argv[1]).read_text(encoding="utf-8")
+
+          def historic_default(field):
+              pattern = rf'^\s*{field}\s+.*?\?:\s*"([^"]+)"'
+              match = re.search(pattern, build_file, re.MULTILINE)
+              if not match:
+                  raise SystemExit(f"Could not find the historical {field} for the v1.1.0 signer.")
+              return match.group(1)
+
+          values = {
+              "storePassword": historic_default("storePassword"),
+              "keyAlias": historic_default("keyAlias"),
+              "keyPassword": historic_default("keyPassword"),
+          }
+          Path(sys.argv[2]).write_text(json.dumps(values), encoding="utf-8")
+          Path(sys.argv[3]).write_text(values["storePassword"] + "\n", encoding="utf-8")
+          Path(sys.argv[4]).write_text(values["keyPassword"] + "\n", encoding="utf-8")
+          for name in sys.argv[2:]:
+              Path(name).chmod(0o600)
+          PY
+
+            OLD_KEYSTORE_TYPE="$(python3 - "$OLD_KEYSTORE" <<'PY'
+          import sys
+          from pathlib import Path
+
+          header = Path(sys.argv[1]).read_bytes()[:4]
+          if header == bytes.fromhex("feedfeed"):
+              print("JKS")
+          elif header[:1] == b"\x30":
+              print("PKCS12")
+          else:
+              raise SystemExit("Historical v1.1.0 keystore has an unsupported format.")
+          PY
+            )"
+            OLD_KEY_ALIAS="$(python3 - "$LEGACY_CONFIG_FILE" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          print(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))["keyAlias"])
+          PY
+            )"
+
+            mkdir -p "$GITHUB_WORKSPACE/keystore"
+            LINEAGE="$SIGNING_DIR/signing-lineage.bin"
+            "$APKSIGNER" rotate \
+              --out "$LINEAGE" \
+              --old-signer \
+              --ks "$OLD_KEYSTORE" \
+              --ks-type "$OLD_KEYSTORE_TYPE" \
+              --ks-key-alias "$OLD_KEY_ALIAS" \
+              --ks-pass "file:$OLD_STORE_PASSWORD_FILE" \
+              --key-pass "file:$OLD_KEY_PASSWORD_FILE" \
+              --set-installed-data true \
+              --set-rollback false \
+              --new-signer \
+              --ks "$NEW_KEYSTORE" \
+              --ks-type "$NEW_KEYSTORE_TYPE" \
+              "${NEW_KEY_ALIAS_ARGS[@]}" \
+              --ks-pass "file:$NEW_PASSWORD_FILE" \
+              --key-pass "file:$NEW_PASSWORD_FILE"
+          fi
+
+          mkdir -p "$GITHUB_WORKSPACE/keystore"
+          "$APKSIGNER" sign \
+            --ks "$NEW_KEYSTORE" \
+            --ks-type "$NEW_KEYSTORE_TYPE" \
+            "${NEW_KEY_ALIAS_ARGS[@]}" \
+            --ks-pass "file:$NEW_PASSWORD_FILE" \
+            --key-pass "file:$NEW_PASSWORD_FILE" \
+            --lineage "$LINEAGE" \
+            --rotation-min-sdk-version 28 \
+            --v1-signing-enabled false \
+            --v2-signing-enabled false \
+            --v3-signing-enabled true \
+            --v4-signing-enabled false \
+            --out "$SIGNED_APK" \
+            "$ALIGNED_APK"
+
+          "$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK"
+          "$APKSIGNER" lineage --in "$LINEAGE" --print-certs
+          "$ZIPALIGN" -c -v 4 "$SIGNED_APK"
+          APK_BADGING="$("$AAPT" dump badging "$SIGNED_APK")"
+          export APK_BADGING
+          python3 - <<'PY'
+          import os
+          import re
+
+          output = os.environ["APK_BADGING"]
+          match = re.search(
+              r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']*)'",
+              output,
+              re.MULTILINE,
+          )
+          expected = ("com.rootbl9000.assistant", "103", "1.2.0")
+          if not match or match.groups() != expected:
+              raise SystemExit("Signed APK package/version validation failed; expected com.rootbl9000.assistant 1.2.0 (103).")
+          print("Signed APK package, version name and version code are valid.")
+          PY
+          test -s "$SIGNED_APK"
+          rm -rf "$SIGNING_DIR"
+
+      - name: Verify v1.1.0 can be upgraded on Android 9
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 28
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            test -s releases/BL9000-Root-Assistant-v1.1.0.apk
+            test -s dist/BL9000-Root-Assistant-signed.apk
+            adb install releases/BL9000-Root-Assistant-v1.1.0.apk
+            adb install -r dist/BL9000-Root-Assistant-signed.apk
+            PACKAGE_INFO="$(adb shell dumpsys package com.rootbl9000.assistant | tr -d '\r')"
+            printf '%s' "$PACKAGE_INFO" | grep -Eq 'versionCode=103([[:space:]]|$)'
+            echo "Android 9 accepted the v1.1.0-to-v1.2.0 update."
+
+      - name: Verify v1.1.0 can be upgraded on Android 14
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            test -s releases/BL9000-Root-Assistant-v1.1.0.apk
+            test -s dist/BL9000-Root-Assistant-signed.apk
+            adb install releases/BL9000-Root-Assistant-v1.1.0.apk
+            adb install -r dist/BL9000-Root-Assistant-signed.apk
+            PACKAGE_INFO="$(adb shell dumpsys package com.rootbl9000.assistant | tr -d '\r')"
+            printf '%s' "$PACKAGE_INFO" | grep -Eq 'versionCode=103([[:space:]]|$)'
+            echo "Android 14 accepted the v1.1.0-to-v1.2.0 update."
+
+      - name: Upload signed APK and public signing lineage
+        uses: actions/upload-artifact@v4
+        with:
+          name: BL9000-Root-Assistant-release-candidate
           path: |
-            dist/BL9000-Root-Assistant-v1.1.0-release.apk
-            dist/BL9000-Root-Assistant-v1.1.0-debug.apk
+            dist/BL9000-Root-Assistant-signed.apk
+            keystore/signing-lineage.bin
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-main:
+    name: Publish signed APK and OTA manifest to main
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: sign-and-upgrade-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Download verified release candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: BL9000-Root-Assistant-release-candidate
+          path: .
+
+      - name: Validate release metadata and publish APK with OTA manifest
+        run: |
+          set -euo pipefail
+          SIGNED_APK="dist/BL9000-Root-Assistant-signed.apk"
+          LINEAGE="keystore/signing-lineage.bin"
+          test -s "$SIGNED_APK"
+          test -s "$LINEAGE"
+
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]+"([^"]+)".*/\1/p' app/build.gradle | head -n 1)"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]+([0-9]+).*/\1/p' app/build.gradle | head -n 1)"
+          PACKAGE_NAME="$(sed -nE 's/^[[:space:]]*applicationId[[:space:]]+"([^"]+)".*/\1/p' app/build.gradle | head -n 1)"
+          if [[ "$VERSION_NAME" != "1.2.0" || "$VERSION_CODE" != "103" || "$PACKAGE_NAME" != "com.rootbl9000.assistant" ]]; then
+            echo "::error::Expected package com.rootbl9000.assistant, version 1.2.0 (103); found $PACKAGE_NAME $VERSION_NAME ($VERSION_CODE)."
+            exit 1
+          fi
+          grep -Fq 'https://github.com/AlfaGideon/RootBL9000/raw/main/releases/update.json' app/src/main/java/com/rootbl9000/assistant/MainActivity.java
+          grep -Fq 'https://github.com/AlfaGideon/RootBL9000/raw/main/releases/' app/src/main/java/com/rootbl9000/assistant/MainActivity.java
+
+          APK_FILENAME="BL9000-Root-Assistant-v${VERSION_NAME}.apk"
+          mkdir -p releases
+          cp "$SIGNED_APK" "releases/$APK_FILENAME"
+          BUILD_VERSION_NAME="$VERSION_NAME" BUILD_VERSION_CODE="$VERSION_CODE" PACKAGE_NAME="$PACKAGE_NAME" APK_FILENAME="$APK_FILENAME" python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          filename = os.environ["APK_FILENAME"]
+          package_name = os.environ["PACKAGE_NAME"]
+          version_name = os.environ["BUILD_VERSION_NAME"]
+          version_code = int(os.environ["BUILD_VERSION_CODE"])
+          apk = Path("releases") / filename
+          manifest = {
+              "packageName": package_name,
+              "versionCode": version_code,
+              "versionName": version_name,
+              "fileName": filename,
+              "apkUrl": f"https://github.com/AlfaGideon/RootBL9000/raw/main/releases/{filename}",
+              "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
+              "size": apk.stat().st_size,
+          }
+          manifest_path = Path("releases/update.json")
+          manifest_path.write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+
+          saved = json.loads(manifest_path.read_text(encoding="utf-8"))
+          assert saved["packageName"] == "com.rootbl9000.assistant"
+          assert saved["versionName"] == "1.2.0" and saved["versionCode"] == 103
+          assert saved["fileName"] == "BL9000-Root-Assistant-v1.2.0.apk"
+          assert saved["apkUrl"].startswith("https://")
+          assert saved["apkUrl"] == f"https://github.com/AlfaGideon/RootBL9000/raw/main/releases/{filename}"
+          assert saved["size"] == apk.stat().st_size and saved["size"] > 0
+          assert saved["sha256"] == hashlib.sha256(apk.read_bytes()).hexdigest()
+          print("OTA manifest HTTPS URL, package, version, size and SHA-256 validated.")
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "releases/$APK_FILENAME" releases/update.json keystore/signing-lineage.bin
+          if git diff --cached --quiet; then
+            echo "The verified APK, OTA manifest and lineage are unchanged; nothing to publish."
+          else
+            git commit -m "build: publish BL9000 Root Assistant v${VERSION_NAME}"
+            git push origin HEAD:main
+          fi
+
+      - name: Verify published HTTPS OTA manifest and APK
+        if: success()
+        run: |
+          set -euo pipefail
+          MANIFEST_URL="https://github.com/AlfaGideon/RootBL9000/raw/main/releases/update.json?cachebust=${GITHUB_RUN_ID}"
+          OTA_MANIFEST="$RUNNER_TEMP/published-update.json"
+          OTA_APK="$RUNNER_TEMP/published-v1.2.0.apk"
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 2 --max-time 60 "$MANIFEST_URL" --output "$OTA_MANIFEST"
+          python3 - "$OTA_MANIFEST" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          expected = {
+              "packageName": "com.rootbl9000.assistant",
+              "versionCode": 103,
+              "versionName": "1.2.0",
+              "fileName": "BL9000-Root-Assistant-v1.2.0.apk",
+              "apkUrl": "https://github.com/AlfaGideon/RootBL9000/raw/main/releases/BL9000-Root-Assistant-v1.2.0.apk",
+          }
+          for key, value in expected.items():
+              if manifest.get(key) != value:
+                  raise SystemExit(f"Published OTA manifest has unexpected {key}.")
+          if not isinstance(manifest.get("sha256"), str) or len(manifest["sha256"]) != 64:
+              raise SystemExit("Published OTA manifest has an invalid SHA-256.")
+          if not isinstance(manifest.get("size"), int) or manifest["size"] <= 0:
+              raise SystemExit("Published OTA manifest has an invalid APK size.")
+          PY
+          APK_URL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["apkUrl"])' "$OTA_MANIFEST")"
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 2 --max-time 120 "${APK_URL}?cachebust=${GITHUB_RUN_ID}" --output "$OTA_APK"
+          python3 - "$OTA_MANIFEST" "$OTA_APK" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+
+          manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          apk = Path(sys.argv[2]).read_bytes()
+          if len(apk) != manifest["size"]:
+              raise SystemExit("Downloaded OTA APK size does not match its manifest.")
+          if hashlib.sha256(apk).hexdigest() != manifest["sha256"]:
+              raise SystemExit("Downloaded OTA APK SHA-256 does not match its manifest.")
+          print("Published HTTPS OTA manifest and APK return valid, matching content.")
+          PY
+
+      - name: Upload signed release APK artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BL9000-Root-Assistant-release
+          path: dist/BL9000-Root-Assistant-signed.apk
           if-no-files-found: error
           retention-days: 90
