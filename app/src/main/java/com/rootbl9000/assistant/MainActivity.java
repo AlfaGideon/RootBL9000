@@ -1,11 +1,14 @@
 package com.rootbl9000.assistant;
 
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -28,18 +31,122 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 
 public class MainActivity extends Activity {
 
     private static final int REQ_PICK_IMAGE = 1001;
     private static final int REQ_SAVE_SCRIPT = 1002;
+    private static final int REQ_INSTALL_PERMISSION = 1003;
+    static final String EXTRA_TOOL_ID = "com.rootbl9000.assistant.extra.TOOL_ID";
 
+    // The selected releases are pinned (not a moving "latest" URL) and verified by SHA-256.
+    private static final ToolRelease[] OFFICIAL_TOOL_RELEASES = new ToolRelease[]{
+            new ToolRelease("magisk", "Magisk", "v30.7", "com.topjohnwu.magisk",
+                    "Magisk-v30.7.apk",
+                    "https://github.com/topjohnwu/Magisk/releases/download/v30.7/Magisk-v30.7.apk",
+                    "e0d32d2123532860f97123d927b1bb86c4e08e6fd8a48bfc6b5bee0afae9ebd5", 11613864L),
+            new ToolRelease("kernelsu", "KernelSU", "v3.3.0", "me.weishu.kernelsu",
+                    "KernelSU_v3.3.0_32601-release.apk",
+                    "https://github.com/tiann/KernelSU/releases/download/v3.3.0/KernelSU_v3.3.0_32601-release.apk",
+                    "c197060ecb89702e7d54a4c95e29cf5e8d97369bbbb436979ab7fd6bcde7b077", 10777987L),
+            new ToolRelease("apatch", "APatch", "11282", "me.bmax.apatch",
+                    "APatch_11282_e8e4651_HEAD-release-signed.apk",
+                    "https://github.com/bmax121/APatch/releases/download/11282/APatch_11282_e8e4651_HEAD-release-signed.apk",
+                    "d6bf0dbcab95fb9a3aa111c35efd945267bcce3a41377c3297c3c1a9eab421a5", 6716426L)
+    };
+
+    private static volatile MainActivity resumedActivity;
+    private static volatile String queuedInstallToolId;
+    private static volatile int queuedInstallStatus = -1;
+    private static volatile String queuedInstallMessage = "";
+    private final Set<String> activeToolDownloads = new HashSet<String>();
     private WebView webView;
     private String pendingScriptContent = "";
+    private File pendingInstallApk;
+    private ToolRelease pendingInstallTool;
+
+    private static final class ToolRelease {
+        final String id;
+        final String name;
+        final String version;
+        final String packageName;
+        final String fileName;
+        final String downloadUrl;
+        final String sha256;
+        final long expectedSize;
+
+        ToolRelease(String id, String name, String version, String packageName,
+                    String fileName, String downloadUrl, String sha256, long expectedSize) {
+            this.id = id;
+            this.name = name;
+            this.version = version;
+            this.packageName = packageName;
+            this.fileName = fileName;
+            this.downloadUrl = downloadUrl;
+            this.sha256 = sha256;
+            this.expectedSize = expectedSize;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumedActivity = this;
+        String toolId = queuedInstallToolId;
+        int status = queuedInstallStatus;
+        String message = queuedInstallMessage;
+        if (toolId != null && status >= 0) {
+            queuedInstallToolId = null;
+            queuedInstallStatus = -1;
+            queuedInstallMessage = "";
+            publishInstallResult(this, toolId, status, message);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (resumedActivity == this) resumedActivity = null;
+        super.onPause();
+    }
+
+    static void publishInstallResult(final Context context, final String toolId,
+                                     final int status, final String statusMessage) {
+        final MainActivity activity = resumedActivity;
+        if (activity != null) {
+            activity.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (status == PackageInstaller.STATUS_SUCCESS) {
+                        activity.notifyToolStatus(toolId, "installed", 100,
+                                "Установка завершена. " + statusMessage);
+                    } else {
+                        activity.notifyToolStatus(toolId, "error", 100,
+                                "Установка отменена или не выполнена: " + statusMessage);
+                    }
+                }
+            });
+        } else {
+            queuedInstallToolId = toolId;
+            queuedInstallStatus = status;
+            queuedInstallMessage = statusMessage != null ? statusMessage : "";
+            String message = status == PackageInstaller.STATUS_SUCCESS
+                    ? "Приложение установлено. Откройте его из списка приложений."
+                    : "Установка не завершена: " + statusMessage;
+            Toast.makeText(context.getApplicationContext(), message, Toast.LENGTH_LONG).show();
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -86,6 +193,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_INSTALL_PERMISSION) {
+            ToolRelease tool = pendingInstallTool;
+            File apk = pendingInstallApk;
+            pendingInstallTool = null;
+            pendingInstallApk = null;
+            if (tool == null || apk == null) return;
+            if (Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) {
+                installVerifiedTool(tool, apk);
+            } else {
+                notifyToolStatus(tool.id, "error", 0,
+                        "Не разрешена установка APK из приложения. Разрешите её в настройках Android и повторите.");
+            }
+            return;
+        }
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
             return;
         }
@@ -121,6 +242,265 @@ public class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this, msg, Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    private ToolRelease findOfficialTool(String rawId) {
+        if (rawId == null) return null;
+        String id = rawId.trim().toLowerCase(Locale.US);
+        for (ToolRelease tool : OFFICIAL_TOOL_RELEASES) {
+            if (tool.id.equals(id)) return tool;
+        }
+        return null;
+    }
+
+    private void notifyToolStatus(String toolId, String status, int progress, String message) {
+        try {
+            JSONObject event = new JSONObject();
+            event.put("id", toolId);
+            event.put("status", status);
+            event.put("progress", progress);
+            event.put("message", message != null ? message : "");
+            sendJsonToJs("window.onOfficialToolEvent", event.toString());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void beginOfficialToolDownload(String rawId) {
+        final ToolRelease tool = findOfficialTool(rawId);
+        if (tool == null) {
+            notifyToolStatus("", "error", 0, "Неизвестное приложение для установки.");
+            return;
+        }
+        synchronized (activeToolDownloads) {
+            if (!activeToolDownloads.add(tool.id)) {
+                notifyToolStatus(tool.id, "downloading", 0, "Загрузка уже выполняется.");
+                return;
+            }
+        }
+
+        notifyToolStatus(tool.id, "downloading", 0,
+                "Загрузка закреплённого официального APK " + tool.version + "…");
+        Thread worker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File partFile = null;
+                HttpURLConnection connection = null;
+                try {
+                    File apkDirectory = new File(getFilesDir(), "official-apks");
+                    if (!apkDirectory.exists() && !apkDirectory.mkdirs()) {
+                        throw new Exception("Не удалось создать папку для временной загрузки.");
+                    }
+                    final File apkFile = new File(apkDirectory, tool.fileName);
+
+                    if (apkFile.isFile() && apkFile.length() == tool.expectedSize
+                            && tool.sha256.equals(sha256File(apkFile))) {
+                        PackageInfo cachedInfo = getPackageManager().getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
+                        if (cachedInfo != null && tool.packageName.equals(cachedInfo.packageName)) {
+                            final String cachedVersion = cachedInfo.versionName;
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    handleVerifiedToolApk(tool, apkFile, cachedVersion);
+                                }
+                            });
+                            return;
+                        }
+                        apkFile.delete();
+                    }
+
+                    partFile = new File(apkDirectory, tool.fileName + ".part");
+                    if (partFile.exists()) partFile.delete();
+                    URL url = new URL(tool.downloadUrl);
+                    connection = (HttpURLConnection) url.openConnection();
+                    connection.setInstanceFollowRedirects(true);
+                    connection.setConnectTimeout(25000);
+                    connection.setReadTimeout(45000);
+                    connection.setUseCaches(false);
+                    connection.setRequestProperty("User-Agent", "BL9000-Root-Assistant/1.1");
+                    connection.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
+
+                    int responseCode = connection.getResponseCode();
+                    if (responseCode != HttpURLConnection.HTTP_OK) {
+                        throw new Exception("Сервер вернул HTTP " + responseCode + ". Повторите позже.");
+                    }
+                    if (connection.getURL() == null || !"https".equalsIgnoreCase(connection.getURL().getProtocol())) {
+                        throw new Exception("Ссылка загрузки не использует защищённое HTTPS-соединение.");
+                    }
+                    long contentLength = connection.getContentLengthLong();
+                    if (contentLength > 0 && contentLength != tool.expectedSize) {
+                        throw new Exception("Размер файла не совпал с зафиксированным релизом; установка отменена.");
+                    }
+
+                    MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                    InputStream input = connection.getInputStream();
+                    FileOutputStream output = new FileOutputStream(partFile);
+                    try {
+                        byte[] buffer = new byte[32768];
+                        long total = 0;
+                        int read;
+                        int lastReported = -5;
+                        while ((read = input.read(buffer)) != -1) {
+                            total += read;
+                            if (total > tool.expectedSize) {
+                                throw new Exception("Загруженный файл больше ожидаемого размера.");
+                            }
+                            digest.update(buffer, 0, read);
+                            output.write(buffer, 0, read);
+                            int progress = (int) Math.min(99L, total * 100L / tool.expectedSize);
+                            if (progress >= lastReported + 5) {
+                                lastReported = progress;
+                                notifyToolStatus(tool.id, "downloading", progress,
+                                        "Загрузка " + progress + "% — " + tool.version);
+                            }
+                        }
+                        output.flush();
+                        output.getFD().sync();
+                        if (total != tool.expectedSize) {
+                            throw new Exception("Загрузка завершилась не полностью; файл удалён.");
+                        }
+                        String actualSha256 = bytesToHex(digest.digest());
+                        if (!tool.sha256.equalsIgnoreCase(actualSha256)) {
+                            throw new Exception("Контрольная сумма SHA-256 не совпала. Файл не будет установлен.");
+                        }
+                    } finally {
+                        try { input.close(); } catch (Exception ignored) { }
+                        try { output.close(); } catch (Exception ignored) { }
+                    }
+
+                    if (apkFile.exists() && !apkFile.delete()) {
+                        throw new Exception("Не удалось заменить старый APK-файл.");
+                    }
+                    if (!partFile.renameTo(apkFile)) {
+                        throw new Exception("Не удалось сохранить загруженный APK.");
+                    }
+                    partFile = null;
+
+                    PackageInfo archiveInfo = getPackageManager().getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
+                    if (archiveInfo == null || !tool.packageName.equals(archiveInfo.packageName)) {
+                        apkFile.delete();
+                        throw new Exception("Пакет внутри APK не совпал с официальным приложением " + tool.name + ".");
+                    }
+                    final String archiveVersion = archiveInfo.versionName;
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            handleVerifiedToolApk(tool, apkFile, archiveVersion);
+                        }
+                    });
+                } catch (final Exception e) {
+                    if (partFile != null && partFile.exists()) partFile.delete();
+                    final String reason = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                    notifyToolStatus(tool.id, "error", 0,
+                            "Не удалось скачать/проверить APK: " + reason + " Проверьте интернет и повторите.");
+                } finally {
+                    if (connection != null) connection.disconnect();
+                    synchronized (activeToolDownloads) {
+                        activeToolDownloads.remove(tool.id);
+                    }
+                }
+            }
+        }, "official-apk-" + tool.id);
+        worker.start();
+    }
+
+    private void handleVerifiedToolApk(final ToolRelease tool, final File apkFile, String archiveVersion) {
+        String versionText = archiveVersion != null && !archiveVersion.isEmpty()
+                ? " Версия APK: " + archiveVersion + "." : "";
+        notifyToolStatus(tool.id, "verified", 100,
+                "Официальный файл и SHA-256 проверены." + versionText + " Подготавливаю установку Android…");
+
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            pendingInstallTool = tool;
+            pendingInstallApk = apkFile;
+            notifyToolStatus(tool.id, "permission", 100,
+                    "Разрешите установку неизвестных приложений именно для «BL9000 Root Помощник», затем вернитесь назад.");
+            try {
+                Intent settingsIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivityForResult(settingsIntent, REQ_INSTALL_PERMISSION);
+            } catch (Exception e) {
+                pendingInstallTool = null;
+                pendingInstallApk = null;
+                notifyToolStatus(tool.id, "error", 100,
+                        "Не удалось открыть разрешение установки APK в настройках Android.");
+            }
+            return;
+        }
+        installVerifiedTool(tool, apkFile);
+    }
+
+    private void installVerifiedTool(ToolRelease tool, File apkFile) {
+        PackageInstaller installer = getPackageManager().getPackageInstaller();
+        PackageInstaller.Session session = null;
+        int sessionId = -1;
+        try {
+            if (apkFile == null || !apkFile.isFile() || apkFile.length() != tool.expectedSize
+                    || !tool.sha256.equals(sha256File(apkFile))) {
+                throw new Exception("APK отсутствует или не прошёл повторную проверку SHA-256.");
+            }
+            PackageInfo archiveInfo = getPackageManager().getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
+            if (archiveInfo == null || !tool.packageName.equals(archiveInfo.packageName)) {
+                throw new Exception("Имя пакета APK не совпало с ожидаемым.");
+            }
+
+            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(tool.packageName);
+            sessionId = installer.createSession(params);
+            session = installer.openSession(sessionId);
+            InputStream input = new FileInputStream(apkFile);
+            OutputStream output = session.openWrite("base.apk", 0, apkFile.length());
+            try {
+                byte[] buffer = new byte[32768];
+                int read;
+                while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+                output.flush();
+                session.fsync(output);
+            } finally {
+                try { input.close(); } catch (Exception ignored) { }
+                try { output.close(); } catch (Exception ignored) { }
+            }
+
+            Intent statusIntent = new Intent(this, InstallStatusReceiver.class);
+            statusIntent.setAction(getPackageName() + ".INSTALL_STATUS." + sessionId);
+            statusIntent.putExtra(EXTRA_TOOL_ID, tool.id);
+            int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 31) pendingFlags |= PendingIntent.FLAG_MUTABLE;
+            PendingIntent callback = PendingIntent.getBroadcast(this, sessionId, statusIntent, pendingFlags);
+            notifyToolStatus(tool.id, "installing", 100,
+                    "APK проверен. Подтвердите установку в системном окне Android.");
+            session.commit(callback.getIntentSender());
+            session.close();
+            session = null;
+        } catch (Exception e) {
+            if (session != null) {
+                try { session.abandon(); } catch (Exception ignored) { }
+                try { session.close(); } catch (Exception ignored) { }
+            } else if (sessionId >= 0) {
+                try { installer.abandonSession(sessionId); } catch (Exception ignored) { }
+            }
+            String reason = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            notifyToolStatus(tool.id, "error", 100, "Не удалось передать APK установщику Android: " + reason);
+        }
+    }
+
+    private String sha256File(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        InputStream input = new FileInputStream(file);
+        try {
+            byte[] buffer = new byte[32768];
+            int read;
+            while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
+        } finally {
+            input.close();
+        }
+        return bytesToHex(digest.digest());
+    }
+
+    private String bytesToHex(byte[] bytes) {
+        StringBuilder result = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) result.append(String.format(Locale.US, "%02x", value & 0xff));
+        return result.toString();
     }
 
     private boolean writeTextToUri(Uri uri, String content) {
@@ -372,6 +752,11 @@ public class MainActivity extends Activity {
     }
 
     public class NativeBridge {
+
+        @JavascriptInterface
+        public void downloadOfficialTool(String toolId) {
+            beginOfficialToolDownload(toolId);
+        }
 
         @JavascriptInterface
         public String scanDevice() {

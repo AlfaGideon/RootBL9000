@@ -186,6 +186,15 @@
     color: #fbbf24;
     border: 1px solid rgba(245, 158, 11, 0.4);
   }
+  .tool-install-list { display: grid; gap: 10px; margin-top: 12px; }
+  .tool-install-card { background: rgba(11, 17, 32, 0.5); border: 1px solid var(--border); border-radius: 11px; padding: 12px; }
+  .tool-install-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; font-weight: 750; }
+  .tool-release { color: #a5b4fc; font-family: var(--mono); font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .tool-install-note { color: var(--muted); font-size: 12px; margin-top: 6px; line-height: 1.45; }
+  .tool-install-card .btn { width: 100%; margin-top: 10px; }
+  .tool-status { color: #94a3b8; font-size: 11.5px; line-height: 1.45; margin-top: 8px; min-height: 17px; overflow-wrap: anywhere; }
+  .tool-progress { height: 5px; border-radius: 99px; background: #263554; margin-top: 8px; overflow: hidden; display: none; }
+  .tool-progress-bar { height: 100%; width: 0; background: linear-gradient(90deg, #10b981, #38bdf8); transition: width 0.2s ease; }
 
   .alert {
     border-radius: 11px;
@@ -535,14 +544,41 @@ fastboot reboot</pre>
     </div>
 
     <div class="card">
-      <div class="card-title"><span>Официальные инструменты (проверенные ссылки)</span></div>
-      <div class="muted">Качайте утилиты только из официальных открытых репозиториев авторов — никогда не устанавливайте «Magisk» с подозрительных сайтов:</div>
-      <div class="btn-row">
-        <button class="btn btn-secondary" onclick="openUrl('https://github.com/topjohnwu/Magisk/releases')">🔗 Magisk (GitHub)</button>
-        <button class="btn btn-secondary" onclick="openUrl('https://github.com/bkerler/mtkclient')">🔗 MTKClient (GitHub)</button>
+      <div class="card-title"><span>Официальные приложения: скачать и установить</span></div>
+      <div class="muted">Нажмите кнопку нужного приложения: APK загрузится прямо в помощник из закреплённого официального релиза, затем будет проверен по SHA-256 и передан системному установщику Android. На страницы GitHub переходить и выбирать файл вручную не нужно.</div>
+      <div class="alert alert-info"><strong>Важно:</strong> Android обязательно попросит подтвердить установку. При первом запуске может понадобиться разрешить установку приложений из «BL9000 Root Помощник». Версии закреплены в этой сборке и не подменяются автоматически на каждый новый релиз; отсутствие ошибок или совместимость с каждой прошивкой не гарантируются.</div>
+
+      <div class="tool-install-list">
+        <div class="tool-install-card">
+          <div class="tool-install-title"><span>🛡 Magisk</span><span class="tool-release">v30.7</span></div>
+          <div class="tool-install-note">Основной рекомендуемый менеджер для подтверждённого метода BL9000: разблокировка загрузчика → патч родного активного boot-образа. Само приложение загрузчик не разблокирует.</div>
+          <button class="btn btn-primary" id="tool-btn-magisk" onclick="downloadOfficialTool('magisk')">⬇ Скачать и установить Magisk v30.7</button>
+          <div class="tool-progress" id="tool-progress-magisk"><div class="tool-progress-bar" id="tool-progress-bar-magisk"></div></div>
+          <div class="tool-status" id="tool-status-magisk" aria-live="polite">Закреплённый официальный релиз. Контрольная сумма будет проверена до установки.</div>
+        </div>
+
+        <div class="tool-install-card">
+          <div class="tool-install-title"><span>🧩 KernelSU</span><span class="tool-release">v3.3.0</span></div>
+          <div class="tool-install-note">Это приложение-менеджер. Для получения root в ядре BL9000 должна быть поддержка KernelSU; установка одного APK её не добавляет.</div>
+          <button class="btn btn-primary" id="tool-btn-kernelsu" onclick="downloadOfficialTool('kernelsu')">⬇ Скачать и установить KernelSU v3.3.0</button>
+          <div class="tool-progress" id="tool-progress-kernelsu"><div class="tool-progress-bar" id="tool-progress-bar-kernelsu"></div></div>
+          <div class="tool-status" id="tool-status-kernelsu" aria-live="polite">Закреплённый официальный релиз. Контрольная сумма будет проверена до установки.</div>
+        </div>
+
+        <div class="tool-install-card">
+          <div class="tool-install-title"><span>🧰 APatch</span><span class="tool-release">11282</span></div>
+          <div class="tool-install-note">Это менеджер APatch. Для root нужен совместимый пропатченный образ загрузки; установка APK сама по себе root не включает.</div>
+          <button class="btn btn-primary" id="tool-btn-apatch" onclick="downloadOfficialTool('apatch')">⬇ Скачать и установить APatch 11282</button>
+          <div class="tool-progress" id="tool-progress-apatch"><div class="tool-progress-bar" id="tool-progress-bar-apatch"></div></div>
+          <div class="tool-status" id="tool-status-apatch" aria-live="polite">Закреплённый официальный релиз. Контрольная сумма будет проверена до установки.</div>
+        </div>
       </div>
+
+      <div class="card-title" style="margin-top:16px"><span>Официальные инструменты для компьютера</span></div>
+      <div class="muted">Эти утилиты нужны на ПК; кнопки откроют их официальные страницы:</div>
       <div class="btn-row">
-        <button class="btn btn-secondary" onclick="openUrl('https://developer.android.com/tools/releases/platform-tools')">🔗 Офиц. ADB &amp; Fastboot</button>
+        <button class="btn btn-secondary" onclick="openUrl('https://github.com/bkerler/mtkclient')">🔗 MTKClient (ПК)</button>
+        <button class="btn btn-secondary" onclick="openUrl('https://developer.android.com/tools/releases/platform-tools')">🔗 ADB &amp; Fastboot (ПК)</button>
       </div>
     </div>
   </section>
@@ -839,6 +875,53 @@ fastboot reboot</pre>
     if (hasBridge()) window.AndroidBridge.openExternalUrl(u);
     else window.open(u, '_blank');
   }
+
+  function downloadOfficialTool(toolId) {
+    if (!hasBridge()) {
+      alert('Скачивание и запуск системной установки доступны в установленном приложении на Android.');
+      return;
+    }
+    window.AndroidBridge.downloadOfficialTool(toolId);
+  }
+
+  window.onOfficialToolEvent = function(rawJson) {
+    try {
+      var event = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+      var status = document.getElementById('tool-status-' + event.id);
+      var button = document.getElementById('tool-btn-' + event.id);
+      var progress = document.getElementById('tool-progress-' + event.id);
+      var bar = document.getElementById('tool-progress-bar-' + event.id);
+      if (!status || !button) return;
+
+      status.textContent = event.message || '';
+      var busy = event.status === 'downloading' || event.status === 'verified' ||
+        event.status === 'permission' || event.status === 'installing';
+      button.disabled = busy;
+      button.style.opacity = busy ? '0.65' : '1';
+
+      if (event.status === 'downloading' || event.status === 'verified' || event.status === 'installing') {
+        if (progress) progress.style.display = 'block';
+        if (bar) bar.style.width = (event.progress || 0) + '%';
+      } else if (progress) {
+        progress.style.display = 'none';
+      }
+
+      if (event.status === 'error') {
+        status.style.color = '#fca5a5';
+        button.textContent = '↻ Повторить загрузку и установку';
+      } else if (event.status === 'installed') {
+        status.style.color = '#6ee7b7';
+        button.textContent = '✓ Установлено (нажмите для повтора)';
+      } else {
+        status.style.color = '#94a3b8';
+        if (event.id === 'magisk') button.textContent = busy ? '⏳ Обработка Magisk…' : '⬇ Скачать и установить Magisk v30.7';
+        if (event.id === 'kernelsu') button.textContent = busy ? '⏳ Обработка KernelSU…' : '⬇ Скачать и установить KernelSU v3.3.0';
+        if (event.id === 'apatch') button.textContent = busy ? '⏳ Обработка APatch…' : '⬇ Скачать и установить APatch 11282';
+      }
+    } catch (e) {
+      // Ignore a malformed progress event; never interrupt the native installation flow.
+    }
+  };
 
   function saveWinScript() {
     var txt = document.getElementById('win-script-preview').textContent;
