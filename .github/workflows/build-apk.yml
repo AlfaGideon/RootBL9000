@@ -54,7 +54,7 @@ jobs:
         with:
           name: BL9000-Root-Assistant-APK
           path: |
-            dist/BL9000-Root-Assistant-v1.0.0-release.apk
-            dist/BL9000-Root-Assistant-v1.0.0-debug.apk
+            dist/BL9000-Root-Assistant-v1.1.0-release.apk
+            dist/BL9000-Root-Assistant-v1.1.0-debug.apk
           if-no-files-found: error
           retention-days: 90
