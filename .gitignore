@@ -20,8 +20,5 @@ local.properties
 *.p8
 *.pem
 
-# The rotation lineage contains public signing history, not private key material.
-!keystore/signing-lineage.bin
-
 # Release APKs are intentionally published under releases/ by CI.
 !releases/*.apk
