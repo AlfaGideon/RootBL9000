@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.rootbl9000.assistant'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.rootbl9000.assistant"
+        minSdk 28
+        targetSdk 34
+        versionCode 103
+        versionName "1.2.0"
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ""
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+            // Release APKs are aligned and signed by the GitHub Actions workflow.
+            // No signing key or default password is stored in this Gradle file.
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // Pure Android SDK (zero external bloat, fast build, rock-solid compatibility on DokeOS 4.0 / Android 13-14)
+}

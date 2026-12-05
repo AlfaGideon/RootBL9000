@@ -1,0 +1,24 @@
+# Gradle and local IDE state
+.gradle/
+app/build/
+build/
+dist/
+__pycache__/
+*.py[cod]
+local.properties
+*.iml
+.idea/
+.DS_Store
+
+# Never commit Android signing material
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.pk8
+*.p8
+*.pem
+
+# Release APKs are intentionally published under releases/ by CI.
+!releases/*.apk
