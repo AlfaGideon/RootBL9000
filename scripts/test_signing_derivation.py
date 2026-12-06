@@ -35,6 +35,16 @@ def main() -> None:
     if certificate.public_key().public_numbers() != private_key.public_key().public_numbers():
         raise SystemExit("Test certificate does not match its derived private key.")
 
+    unicode_phrase = "BL9000 фраза для теста — только тест"
+    store_password_1 = module.derive_keystore_password(unicode_phrase)
+    store_password_2 = module.derive_keystore_password(unicode_phrase)
+    if (
+        store_password_1 != store_password_2
+        or len(store_password_1) != 64
+        or not store_password_1.isascii()
+    ):
+        raise SystemExit("Unicode signing phrases must derive a stable ASCII PKCS#12 password.")
+
     print("Deterministic signing derivation test vector passed.")
 
 

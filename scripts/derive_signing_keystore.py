@@ -32,6 +32,17 @@ MIN_PHRASE_LENGTH = 12
 DOMAIN = b"BL9000-ROOT-ASSISTANT-SIGNING-V1:"
 
 
+def derive_keystore_password(phrase: str) -> str:
+    """Derive an ASCII PKCS#12 password without changing the source phrase."""
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        phrase.encode("utf-8"),
+        DOMAIN + b"pkcs12-password",
+        PBKDF2_ITERATIONS,
+        dklen=32,
+    ).hex()
+
+
 def make_deterministic_randfunc(seed: bytes):
     """Return a reproducible HMAC-SHA-256 stream for PyCryptodome RSA.generate."""
     key = hashlib.pbkdf2_hmac(
@@ -96,27 +107,31 @@ def make_rsa_key_and_certificate(seed: bytes) -> tuple[bytes, bytes]:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print("Usage: derive_signing_keystore.py /path/to/output.p12", file=sys.stderr)
+    if len(sys.argv) != 3:
+        print(
+            "Usage: derive_signing_keystore.py /path/to/output.p12 /path/to/password-file",
+            file=sys.stderr,
+        )
         return 2
 
     phrase = os.environ.get("ANDROID_SIGNING_BUNDLE", "")
-    if (
-        len(phrase) < MIN_PHRASE_LENGTH
-        or not phrase.isascii()
-        or not all(0x20 <= ord(character) <= 0x7E for character in phrase)
-    ):
+    if len(phrase) < MIN_PHRASE_LENGTH or "\n" in phrase or "\r" in phrase:
         print(
-            "ANDROID_SIGNING_BUNDLE must be a single-line printable ASCII phrase of at least 12 characters.",
+            "ANDROID_SIGNING_BUNDLE must be a single-line phrase of at least 12 characters.",
             file=sys.stderr,
         )
         return 2
 
     output_path = Path(sys.argv[1]).expanduser().resolve()
+    password_path = Path(sys.argv[2]).expanduser().resolve()
+    if output_path == password_path:
+        print("Keystore and password file must use separate paths.", file=sys.stderr)
+        return 2
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    private_key_pem, certificate_pem = make_rsa_key_and_certificate(
-        phrase.encode("ascii")
-    )
+    password_path.parent.mkdir(parents=True, exist_ok=True)
+    phrase_bytes = phrase.encode("utf-8")
+    store_password = derive_keystore_password(phrase)
+    private_key_pem, certificate_pem = make_rsa_key_and_certificate(phrase_bytes)
 
     try:
         with tempfile.TemporaryDirectory(prefix="bl9000-signing-") as directory:
@@ -127,10 +142,12 @@ def main() -> int:
             certificate_path.write_bytes(certificate_pem)
             private_key_path.chmod(0o600)
             certificate_path.chmod(0o600)
+            password_path.write_text(store_password + "\n", encoding="ascii")
+            password_path.chmod(0o600)
 
             env = os.environ.copy()
             env.pop("ANDROID_SIGNING_BUNDLE", None)
-            env["BL9000_P12_PASSOUT"] = phrase
+            env["BL9000_P12_PASSOUT"] = store_password
             previous_umask = os.umask(0o077)
             try:
                 subprocess.run(
