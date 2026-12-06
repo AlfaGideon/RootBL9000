@@ -78,6 +78,12 @@ public class MainActivity extends Activity {
     private static volatile String queuedInstallMessage = "";
     private final Set<String> activeToolDownloads = new HashSet<String>();
     private WebView webView;
+    private UsbPhoneLink usbPhoneLink;
+    private volatile String usbLinkState = "waiting_host";
+    private volatile String usbLinkMessage = "Проверка не запущена.";
+    private volatile boolean usbLinkVersionsMatch;
+    private volatile boolean usbLinkTargetIsBv8900;
+    private boolean pendingDeveloperSettingsActivation;
     private String pendingScriptContent = "";
     private File pendingInstallApk;
     private ToolRelease pendingInstallTool;
@@ -123,12 +129,122 @@ public class MainActivity extends Activity {
             queuedInstallMessage = "";
             publishInstallResult(this, toolId, status, message);
         }
+        if (pendingDeveloperSettingsActivation) {
+            pendingDeveloperSettingsActivation = false;
+            if (isDeveloperOptionsEnabled()) {
+                showToast("Режим разработчика включён. Открываю его настройки.");
+                openDeveloperSettingsScreen();
+            } else {
+                showToast("Режим разработчика не включён. В разделе «О телефоне» нажмите «Номер сборки» 7 раз.");
+            }
+        }
+        if (usbPhoneLink != null) usbPhoneLink.onResume(getIntent());
+        refreshDiagnosticsAfterResume();
     }
 
     @Override
     protected void onPause() {
         if (resumedActivity == this) resumedActivity = null;
         super.onPause();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (usbPhoneLink != null) usbPhoneLink.handleActivityIntent(intent);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (usbPhoneLink != null) usbPhoneLink.destroy();
+        super.onDestroy();
+    }
+
+    private boolean isDeveloperOptionsEnabled() {
+        try {
+            return Settings.Global.getInt(getContentResolver(),
+                    Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private void openDeveloperSettingsScreen() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+            startActivity(intent);
+        } catch (Throwable ignored) {
+            openDeviceInfoSettingsScreen();
+        }
+    }
+
+    private void openDeviceInfoSettingsScreen() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS);
+            startActivity(intent);
+        } catch (Throwable ignored) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_SETTINGS);
+                startActivity(fallback);
+            } catch (Throwable ignoredAgain) {
+            }
+        }
+    }
+
+    private void openDeveloperSettingsOrSetup() {
+        if (isDeveloperOptionsEnabled()) {
+            openDeveloperSettingsScreen();
+            return;
+        }
+        // Android exposes the general device-info screen, not a stable intent for the Build number row.
+        pendingDeveloperSettingsActivation = true;
+        showToast("Откроется «О телефоне». Найдите «Номер сборки» и нажмите 7 раз.");
+        openDeviceInfoSettingsScreen();
+    }
+
+    private void publishUsbLinkStatus(final String state, final String message,
+                                      final boolean versionsMatch, final boolean targetIsBv8900) {
+        usbLinkState = state;
+        usbLinkMessage = message;
+        usbLinkVersionsMatch = versionsMatch;
+        usbLinkTargetIsBv8900 = targetIsBv8900;
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                renderUsbLinkStatusInWebView();
+            }
+        });
+    }
+
+    private void renderUsbLinkStatusInWebView() {
+        if (webView == null) return;
+        JSONObject data = new JSONObject();
+        try {
+            data.put("state", usbLinkState);
+            data.put("message", usbLinkMessage);
+            data.put("versionsMatch", usbLinkVersionsMatch);
+            data.put("targetIsBv8900", usbLinkTargetIsBv8900);
+        } catch (Exception ignored) {
+            return;
+        }
+        webView.evaluateJavascript(
+                "if (typeof onUsbLinkStatus === 'function') onUsbLinkStatus("
+                        + data.toString() + ");", null);
+    }
+
+    private void refreshDiagnosticsAfterResume() {
+        final WebView currentWebView = webView;
+        if (currentWebView == null) return;
+        currentWebView.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (webView == currentWebView) {
+                    currentWebView.evaluateJavascript(
+                            "if (typeof refreshAll === 'function') refreshAll();", null);
+                }
+            }
+        }, 250L);
     }
 
     static void publishInstallResult(final Context context, final String toolId,
@@ -183,9 +299,22 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(true);
         settings.setDefaultTextEncodingName("UTF-8");
 
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                renderUsbLinkStatusInWebView();
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient());
         webView.addJavascriptInterface(new NativeBridge(), "AndroidBridge");
+        usbPhoneLink = new UsbPhoneLink(this, new UsbPhoneLink.Listener() {
+            @Override
+            public void onStatus(String state, String message,
+                                 boolean versionsMatch, boolean targetIsBv8900) {
+                publishUsbLinkStatus(state, message, versionsMatch, targetIsBv8900);
+            }
+        });
 
         setContentView(webView);
         webView.loadUrl("file:///android_asset/index.html");
@@ -306,7 +435,7 @@ public class MainActivity extends Activity {
                     connection.setReadTimeout(20000);
                     connection.setUseCaches(false);
                     connection.setRequestProperty("Cache-Control", "no-cache");
-                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.0");
+                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.1");
                     connection.setRequestProperty("Accept", "application/json");
                     int responseCode = connection.getResponseCode();
                     if (responseCode != HttpURLConnection.HTTP_OK) {
@@ -459,7 +588,7 @@ public class MainActivity extends Activity {
                     connection.setConnectTimeout(25000);
                     connection.setReadTimeout(45000);
                     connection.setUseCaches(false);
-                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.0");
+                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.1");
                     connection.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
 
                     int responseCode = connection.getResponseCode();
@@ -1133,30 +1262,43 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void startUsbHostPairing() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (usbPhoneLink != null) usbPhoneLink.startHost();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void startUsbTargetPairing() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (usbPhoneLink != null) usbPhoneLink.startTarget();
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void openDeveloperSettings() {
-            try {
-                Intent intent = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(intent);
-            } catch (Throwable t) {
-                openDeviceInfoSettings();
-            }
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    openDeveloperSettingsOrSetup();
+                }
+            });
         }
 
         @JavascriptInterface
         public void openDeviceInfoSettings() {
-            try {
-                Intent intent = new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS);
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(intent);
-            } catch (Throwable t) {
-                try {
-                    Intent fallback = new Intent(Settings.ACTION_SETTINGS);
-                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(fallback);
-                } catch (Throwable ignored) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    openDeviceInfoSettingsScreen();
                 }
-            }
+            });
         }
 
         @JavascriptInterface
