@@ -138,20 +138,114 @@
   .kv-row {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
+    align-items: flex-start;
     gap: 10px;
+    min-width: 0;
     padding: 7px 10px;
     background: rgba(11, 17, 32, 0.55);
     border-radius: 8px;
     font-size: 13px;
   }
-  .kv-key { color: var(--muted); flex-shrink: 0; }
+  .kv-key {
+    color: var(--muted);
+    flex: 1 1 44%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .kv-val {
     font-family: var(--mono);
     font-size: 12.5px;
     text-align: right;
-    word-break: break-all;
+    flex: 1 1 56%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: normal;
     color: #e2e8f0;
+  }
+  @media (max-width: 420px) {
+    .kv-val { text-align: left; }
+  }
+  .kv-row-oem {
+    display: grid;
+    grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
+    align-items: center;
+    gap: 8px;
+  }
+  .kv-row-oem .kv-key {
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  .kv-row-oem .kv-val {
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.35;
+    text-align: left;
+  }
+  .oem-unlock-status {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .oem-unlock-status strong,
+  .oem-unlock-status small { display: block; }
+  .oem-unlock-status strong { font-size: 12px; line-height: 1.3; }
+  .oem-unlock-status small {
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.35;
+  }
+  .oem-unlock-off strong { color: #fbbf24; }
+  .oem-unlock-on strong { color: #34d399; }
+  .oem-unlock-unknown strong { color: #38bdf8; }
+  .oem-unlock-unsupported strong { color: #f87171; }
+  .oem-switch {
+    position: relative;
+    display: inline-block;
+    flex: 0 0 30px;
+    width: 30px;
+    height: 18px;
+    margin-top: 1px;
+    border: 1px solid #64748b;
+    border-radius: 999px;
+    background: #334155;
+  }
+  .oem-switch::after {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #cbd5e1;
+    content: "";
+  }
+  .oem-unlock-on .oem-switch {
+    border-color: #059669;
+    background: #047857;
+  }
+  .oem-unlock-on .oem-switch::after {
+    left: 14px;
+    background: #ecfdf5;
+  }
+  .oem-switch-unknown {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #e2e8f0;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .oem-switch-unknown::after { content: none; }
+  @media (max-width: 420px) {
+    .kv-row-oem {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+    }
   }
 
   .btn-row {
@@ -360,7 +454,7 @@
     <div class="card">
       <div class="card-title">
         <span>Обновление приложения по воздуху</span>
-        <span class="badge badge-info" id="assistant-version-badge">v1.3.0</span>
+        <span class="badge badge-info" id="assistant-version-badge">v1.3.1</span>
       </div>
       <div class="muted">Проверка версии выполняется внутри помощника. Доступный APK скачивается напрямую, проверяется по размеру, SHA-256 и версии, затем Android открывает системное подтверждение установки.</div>
       <div class="btn-row">
@@ -382,6 +476,20 @@
         <button class="btn btn-primary" onclick="openDevSettings()">⚙ Для разработчиков</button>
         <button class="btn btn-secondary" onclick="openAboutPhone()">📱 О телефоне (7 тапов)</button>
       </div>
+    </div>
+
+    <div class="card" id="phone-usb-card">
+      <div class="card-title">
+        <span>Связь телефон → телефон (USB-C)</span>
+        <span class="badge badge-info" id="usb-link-badge">Не подключено</span>
+      </div>
+      <div class="muted">На BV8900 выберите режим получателя, на втором телефоне — источник. Приложения установят прямую USB-связь и проверят имя пакета, протокол и точное совпадение версии (номер и код). На обоих телефонах нужна сборка с поддержкой этой функции; старые APK не ответят на рукопожатие.</div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="startUsbHostPairing()">📤 Этот телефон — источник</button>
+        <button class="btn btn-secondary" onclick="startUsbTargetPairing()">📥 Этот телефон — BV8900</button>
+      </div>
+      <div class="tool-status" id="usb-link-status" aria-live="polite">Проверка не запущена. Нужны USB-C кабель с передачей данных и поддержка USB Host/Accessory на соответствующих телефонах.</div>
+      <div class="muted" style="margin-top:6px;">Совпадение версий — только безопасная проверка связи. Запись прошивки пока отключена до подтверждения режима загрузчика, образов и способа восстановления BV8900.</div>
     </div>
 
     <div class="card">
@@ -652,8 +760,8 @@ fastboot reboot</pre>
       .replace(/>/g, '&gt;');
   }
 
-  function kvRow(k, v) {
-    return '<div class="kv-row"><span class="kv-key">' + esc(k) + '</span><span class="kv-val">' + v + '</span></div>';
+  function kvRow(k, v, extraClass) {
+    return '<div class="kv-row' + (extraClass ? ' ' + extraClass : '') + '"><span class="kv-key">' + esc(k) + '</span><span class="kv-val">' + v + '</span></div>';
   }
 
   function refreshAll() {
@@ -669,7 +777,7 @@ fastboot reboot</pre>
       data = {
         manufacturer: 'Blackview',
         brand: 'Blackview',
-        appVersion: '1.3.0',
+        appVersion: '1.3.1',
         model: 'BL9000',
         device: 'BL9000',
         product: 'BL9000_RU',
@@ -802,7 +910,7 @@ fastboot reboot</pre>
     var readyHtml = '';
     readyHtml += kvRow('1. Меню разработчика', d.devOptionsEnabled
       ? '<span style="color:#34d399;">Включено ✓</span>'
-      : '<span style="color:#fbbf24;">Выключено (нажмите 7 раз Номер сборки)</span>');
+      : '<span style="color:#fbbf24;">Выключено — нажмите 7 раз «Номер сборки»</span>');
     readyHtml += kvRow('2. Отладка по USB (ADB)', d.adbEnabled
       ? '<span style="color:#34d399;">Включена ✓</span>'
       : '<span style="color:#fbbf24;">Выключена (включите в меню разраб.)</span>');
@@ -813,17 +921,17 @@ fastboot reboot</pre>
     var oemSupportState = Number(d.oemUnlockSupportedState);
     var oemUnlockStatus;
     if (oemState === 1 || d.oemUnlockEnabled === true) {
-      oemUnlockStatus = '<span style="color:#34d399;">Тумблер включён ✓</span>';
+      oemUnlockStatus = '<span class="oem-unlock-status oem-unlock-on"><span class="oem-switch" aria-hidden="true"></span><span><strong>Включён</strong><small>Сам по себе тумблер не разблокирует загрузчик.</small></span></span>';
     } else if (oemState === 0 && d.oemUnlockStateKnown !== false) {
-      oemUnlockStatus = '<span style="color:#fbbf24;">Поддерживается, но тумблер выключен</span>';
+      oemUnlockStatus = '<span class="oem-unlock-status oem-unlock-off"><span class="oem-switch" aria-hidden="true"></span><span><strong>Выключен</strong><small>OEM-разблокировка поддерживается, но сейчас выключена.</small></span></span>';
     } else if (oemSupportState === 1) {
-      oemUnlockStatus = '<span style="color:#38bdf8;">Поддерживается; прошивка не раскрыла приложению состояние тумблера</span>';
+      oemUnlockStatus = '<span class="oem-unlock-status oem-unlock-unknown"><span class="oem-switch oem-switch-unknown" aria-hidden="true">?</span><span><strong>Состояние не определено</strong><small>Прошивка сообщает о поддержке OEM-разблокировки, но не раскрывает положение переключателя.</small></span></span>';
     } else if (oemSupportState === 0) {
-      oemUnlockStatus = '<span style="color:#f87171;">Прошивка сообщает, что OEM Unlock не поддерживается</span>';
+      oemUnlockStatus = '<span class="oem-unlock-status oem-unlock-unsupported"><span class="oem-switch oem-switch-unknown" aria-hidden="true">—</span><span><strong>Не поддерживается</strong><small>Так сообщает прошивка устройства.</small></span></span>';
     } else {
-      oemUnlockStatus = '<span style="color:#94a3b8;">Состояние недоступно для чтения; проверьте раздел «Для разработчиков»</span>';
+      oemUnlockStatus = '<span class="oem-unlock-status oem-unlock-unknown"><span class="oem-switch oem-switch-unknown" aria-hidden="true">?</span><span><strong>Состояние недоступно</strong><small>Проверьте раздел «Для разработчиков».</small></span></span>';
     }
-    readyHtml += kvRow('4. Заводская разблокировка (OEM Unlock)', oemUnlockStatus);
+    readyHtml += kvRow('4. Заводская разблокировка', oemUnlockStatus, 'kv-row-oem');
     readyHtml += kvRow('5. Приложение Magisk', d.magiskInstalled
       ? '<span style="color:#34d399;">Установлено ✓</span>'
       : '<span style="color:#fbbf24;">Не установлено</span>');
@@ -956,6 +1064,49 @@ fastboot reboot</pre>
   function copyElText(id) {
     var el = document.getElementById(id);
     if (el) copyCmd(el.textContent);
+  }
+
+  function startUsbHostPairing() {
+    if (!hasBridge()) {
+      document.getElementById('usb-link-status').textContent = 'USB-подключение доступно в установленном Android-приложении.';
+      return;
+    }
+    window.AndroidBridge.startUsbHostPairing();
+  }
+
+  function startUsbTargetPairing() {
+    if (!hasBridge()) {
+      document.getElementById('usb-link-status').textContent = 'Режим USB-получателя доступен в установленном Android-приложении на BV8900.';
+      return;
+    }
+    window.AndroidBridge.startUsbTargetPairing();
+  }
+
+  function onUsbLinkStatus(data) {
+    if (!data) return;
+    var badge = document.getElementById('usb-link-badge');
+    var status = document.getElementById('usb-link-status');
+    if (status) status.textContent = data.message || '';
+    if (!badge) return;
+
+    var labels = {
+      waiting_host: 'Ожидание USB',
+      waiting_target: 'Ожидание USB',
+      target_waiting: 'BV8900 готов',
+      permission: 'Нужно разрешение',
+      connecting: 'Сверка…',
+      matched: 'Проверено',
+      mismatch: 'Не совпало',
+      unsupported: 'Не поддерживается',
+      error: 'Ошибка'
+    };
+    var state = data.state || 'error';
+    badge.textContent = labels[state] || 'USB-связь';
+    badge.className = 'badge ' + (state === 'matched'
+      ? 'badge-ok'
+      : (state === 'mismatch' || state === 'error'
+        ? 'badge-err'
+        : (state === 'unsupported' ? 'badge-warn' : 'badge-info')));
   }
 
   function openDevSettings() {
