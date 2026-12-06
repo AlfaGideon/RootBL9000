@@ -1,9 +1,9 @@
 {
   "packageName": "com.rootbl9000.assistant",
-  "versionCode": 107,
-  "versionName": "1.3.3",
-  "fileName": "BL9000-Root-Assistant-v1.3.3.apk",
-  "apkUrl": "https://github.com/AlfaGideon/RootBL9000/raw/main/releases/BL9000-Root-Assistant-v1.3.3.apk",
-  "sha256": "806846d9fd4d462b314668e23eded6ea5166ad29bfa1fccb7903361fc6e268ca",
-  "size": 115618
+  "versionCode": 108,
+  "versionName": "1.3.4",
+  "fileName": "BL9000-Root-Assistant-v1.3.4.apk",
+  "apkUrl": "https://github.com/AlfaGideon/RootBL9000/raw/main/releases/BL9000-Root-Assistant-v1.3.4.apk",
+  "sha256": "13d37e913325d8b4a45b804d7902a4b0cab16e45fd5e0f96fce901fa52c7daad",
+  "size": 119714
 }
