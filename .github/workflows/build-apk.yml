@@ -157,16 +157,17 @@ jobs:
           mkdir -p "$SIGNING_DIR"
           NEW_KEYSTORE="$SIGNING_DIR/bl9000-signing.p12"
           PASSWORD_FILE="$SIGNING_DIR/signing-passphrase"
-          printf '%s\n' "$ANDROID_SIGNING_BUNDLE" > "$PASSWORD_FILE"
-          chmod 600 "$PASSWORD_FILE"
-          ANDROID_SIGNING_BUNDLE="$ANDROID_SIGNING_BUNDLE" \
-            "$RUNNER_TEMP/bl9000-signing-venv/bin/python" \
-            scripts/derive_signing_keystore.py "$NEW_KEYSTORE"
+          "$RUNNER_TEMP/bl9000-signing-venv/bin/python" \
+            scripts/derive_signing_keystore.py "$NEW_KEYSTORE" "$PASSWORD_FILE"
+          unset ANDROID_SIGNING_BUNDLE
+          BL9000_STORE_PASSWORD="$(cat "$PASSWORD_FILE")"
+          export BL9000_STORE_PASSWORD
           keytool -list \
             -storetype PKCS12 \
             -keystore "$NEW_KEYSTORE" \
-            -storepass:env ANDROID_SIGNING_BUNDLE \
+            -storepass:env BL9000_STORE_PASSWORD \
             -alias bl9000 > /dev/null
+          unset BL9000_STORE_PASSWORD
 
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           BUILD_TOOLS="$SDK_DIR/build-tools/34.0.0"
