@@ -177,27 +177,39 @@ jobs:
             -alias bl9000 > /dev/null
           echo "Java keytool accepted the generated PKCS#12 keystore and alias."
 
-      - name: Align, sign, and verify release APK
+      - name: Align unsigned release APK
+        run: |
+          set -euo pipefail
+          SIGNING_DIR="$RUNNER_TEMP/bl9000-signing"
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          ZIPALIGN="$SDK_DIR/build-tools/34.0.0/zipalign"
+          if [[ ! -x "$ZIPALIGN" ]]; then
+            echo "::error::Android zipalign is missing."
+            exit 1
+          fi
+          UNSIGNED_APK="$GITHUB_WORKSPACE/dist/BL9000-Root-Assistant-unsigned.apk"
+          ALIGNED_APK="$SIGNING_DIR/BL9000-Root-Assistant-aligned.apk"
+          test -s "$UNSIGNED_APK"
+          "$ZIPALIGN" -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          "$ZIPALIGN" -c -v 4 "$ALIGNED_APK"
+
+      - name: Sign aligned release APK
         run: |
           set -euo pipefail
           SIGNING_DIR="$RUNNER_TEMP/bl9000-signing"
           NEW_KEYSTORE="$SIGNING_DIR/bl9000-signing.p12"
           PASSWORD_FILE="$SIGNING_DIR/signing-passphrase"
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          BUILD_TOOLS="$SDK_DIR/build-tools/34.0.0"
-          ZIPALIGN="$BUILD_TOOLS/zipalign"
-          APKSIGNER="$BUILD_TOOLS/apksigner"
-          AAPT="$BUILD_TOOLS/aapt"
-          if [[ ! -x "$ZIPALIGN" || ! -x "$APKSIGNER" || ! -x "$AAPT" ]]; then
-            echo "::error::Required Android build-tools binaries are missing."
+          APKSIGNER="$SDK_DIR/build-tools/34.0.0/apksigner"
+          if [[ ! -x "$APKSIGNER" ]]; then
+            echo "::error::Android apksigner is missing."
             exit 1
           fi
-
-          UNSIGNED_APK="$GITHUB_WORKSPACE/dist/BL9000-Root-Assistant-unsigned.apk"
           ALIGNED_APK="$SIGNING_DIR/BL9000-Root-Assistant-aligned.apk"
           SIGNED_APK="$GITHUB_WORKSPACE/dist/BL9000-Root-Assistant-signed.apk"
-          test -s "$UNSIGNED_APK"
-          "$ZIPALIGN" -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          test -s "$NEW_KEYSTORE"
+          test -s "$PASSWORD_FILE"
+          test -s "$ALIGNED_APK"
           "$APKSIGNER" sign \
             --ks "$NEW_KEYSTORE" \
             --ks-type PKCS12 \
@@ -211,6 +223,21 @@ jobs:
             --out "$SIGNED_APK" \
             "$ALIGNED_APK"
 
+      - name: Verify signed APK and release metadata
+        run: |
+          set -euo pipefail
+          SIGNING_DIR="$RUNNER_TEMP/bl9000-signing"
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          BUILD_TOOLS="$SDK_DIR/build-tools/34.0.0"
+          APKSIGNER="$BUILD_TOOLS/apksigner"
+          ZIPALIGN="$BUILD_TOOLS/zipalign"
+          AAPT="$BUILD_TOOLS/aapt"
+          if [[ ! -x "$APKSIGNER" || ! -x "$ZIPALIGN" || ! -x "$AAPT" ]]; then
+            echo "::error::Required Android build-tools binaries are missing."
+            exit 1
+          fi
+          SIGNED_APK="$GITHUB_WORKSPACE/dist/BL9000-Root-Assistant-signed.apk"
+          test -s "$SIGNED_APK"
           "$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK"
           "$ZIPALIGN" -c -v 4 "$SIGNED_APK"
           APK_BADGING="$("$AAPT" dump badging "$SIGNED_APK")"
@@ -230,7 +257,6 @@ jobs:
               raise SystemExit("Signed APK package/version validation failed; expected com.rootbl9000.assistant 1.2.0 (103).")
           print("Signed APK package, version name and version code are valid.")
           PY
-          test -s "$SIGNED_APK"
           rm -rf "$SIGNING_DIR"
 
       - name: Verify fresh install on Android 9
