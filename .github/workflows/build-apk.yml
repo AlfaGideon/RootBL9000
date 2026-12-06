@@ -130,7 +130,7 @@ jobs:
             -r scripts/signing-requirements.txt
           "$RUNNER_TEMP/bl9000-signing-venv/bin/python" scripts/test_signing_derivation.py
 
-      - name: Derive stable signing keystore from the one passphrase and sign APK
+      - name: Derive stable signing keystore from the one passphrase
         env:
           ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
         run: |
@@ -140,7 +140,7 @@ jobs:
             exit 1
           fi
           if [[ "$ANDROID_SIGNING_BUNDLE" == \{* ]]; then
-            echo "::error title=Unexpected JSON bundle::ANDROID_SIGNING_BUNDLE is now a plain passphrase; it deterministically derives the keystore."
+            echo "::error title=Unexpected JSON bundle::ANDROID_SIGNING_BUNDLE is a plain passphrase; it deterministically derives the keystore."
             exit 1
           fi
           if [[ ${#ANDROID_SIGNING_BUNDLE} -lt 12 ]]; then
@@ -160,15 +160,29 @@ jobs:
           "$RUNNER_TEMP/bl9000-signing-venv/bin/python" \
             scripts/derive_signing_keystore.py "$NEW_KEYSTORE" "$PASSWORD_FILE"
           unset ANDROID_SIGNING_BUNDLE
-          BL9000_STORE_PASSWORD="$(cat "$PASSWORD_FILE")"
-          export BL9000_STORE_PASSWORD
+          test -s "$NEW_KEYSTORE"
+          test -s "$PASSWORD_FILE"
+          echo "Deterministic keystore and its temporary password file were created."
+
+      - name: Verify generated PKCS#12 keystore with keytool
+        run: |
+          set -euo pipefail
+          SIGNING_DIR="$RUNNER_TEMP/bl9000-signing"
+          NEW_KEYSTORE="$SIGNING_DIR/bl9000-signing.p12"
+          PASSWORD_FILE="$SIGNING_DIR/signing-passphrase"
           keytool -list \
             -storetype PKCS12 \
             -keystore "$NEW_KEYSTORE" \
-            -storepass:env BL9000_STORE_PASSWORD \
+            -storepass:file "$PASSWORD_FILE" \
             -alias bl9000 > /dev/null
-          unset BL9000_STORE_PASSWORD
+          echo "Java keytool accepted the generated PKCS#12 keystore and alias."
 
+      - name: Align, sign, and verify release APK
+        run: |
+          set -euo pipefail
+          SIGNING_DIR="$RUNNER_TEMP/bl9000-signing"
+          NEW_KEYSTORE="$SIGNING_DIR/bl9000-signing.p12"
+          PASSWORD_FILE="$SIGNING_DIR/signing-passphrase"
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           BUILD_TOOLS="$SDK_DIR/build-tools/34.0.0"
           ZIPALIGN="$BUILD_TOOLS/zipalign"
