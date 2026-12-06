@@ -454,7 +454,7 @@
     <div class="card">
       <div class="card-title">
         <span>Обновление приложения по воздуху</span>
-        <span class="badge badge-info" id="assistant-version-badge">v1.3.3</span>
+        <span class="badge badge-info" id="assistant-version-badge">v1.3.4</span>
       </div>
       <div class="muted">Проверка версии выполняется внутри помощника. Доступный APK скачивается напрямую, проверяется по размеру, SHA-256 и версии, затем Android открывает системное подтверждение установки.</div>
       <div class="btn-row">
@@ -472,6 +472,7 @@
       </div>
       <div class="kv-grid" id="readiness-list"></div>
       <div class="muted" style="margin-top:8px;">Статус OEM Unlock считывается по доступным свойствам и настройкам прошивки. Если производитель скрывает тумблер от сторонних приложений, помощник покажет «состояние недоступно», а не будет ошибочно считать его выключенным.</div>
+      <div class="muted" style="margin-top:6px;">Наличие приложения Magisk или файла-кандидата <code>su</code> не подтверждает root. UID 0 проверяется только отдельной кнопкой «Проверить права Superuser»; отрицательный результат также не доказывает отсутствие root при других конфигурациях.</div>
       <div class="btn-row">
         <button class="btn btn-primary" onclick="openDevSettings()">⚙ Для разработчиков</button>
         <button class="btn btn-secondary" onclick="openAboutPhone()">📱 О телефоне (7 тапов)</button>
@@ -483,7 +484,7 @@
         <span>Связь телефон → телефон (Wi-Fi)</span>
         <span class="badge badge-info" id="wifi-link-badge">Не подключено</span>
       </div>
-      <div class="muted">Подключите оба телефона к одной обычной Wi-Fi-сети. На BV8900 нажмите «Получатель», на втором телефоне — «Источник». Приложение обнаружит BV8900 в локальной сети и сравнит пакет, протокол и точные версии (название и код). На обоих телефонах нужна v1.3.3. USB-C кабель не нужен; если Android запросит «Устройства поблизости», разрешите доступ. Системную «Отладку по Wi-Fi» и ADB pairing включать не требуется — это связь самих приложений. Если включён VPN, разрешите локальную сеть; помощник не обходит VPN автоматически.</div>
+      <div class="muted">Подключите оба телефона к одной обычной Wi-Fi-сети. На BV8900 нажмите «Получатель», на втором телефоне — «Источник». Приложение обнаружит BV8900 в локальной сети и сравнит пакет, протокол и точные версии (название и код). На обоих телефонах нужна v1.3.4. USB-C кабель не нужен; если Android запросит «Устройства поблизости», разрешите доступ. Системную «Отладку по Wi-Fi» и ADB pairing включать не требуется — это связь самих приложений. Если включён VPN, разрешите локальную сеть; помощник не обходит VPN автоматически.</div>
       <div class="btn-row">
         <button class="btn btn-primary" onclick="startWifiSourcePairing()">📤 Этот телефон — источник</button>
         <button class="btn btn-secondary" onclick="startWifiTargetPairing()">📥 Этот телефон — BV8900</button>
@@ -501,7 +502,7 @@
       <div class="btn-row">
         <button class="btn btn-secondary" onclick="copyDeviceProfile()">⧉ Скопировать профиль</button>
       </div>
-      <div class="muted">Профиль помогает определить точную сборку, но сам по себе не является картой разделов и не подтверждает способ восстановления.</div>
+      <div class="muted">Профиль помогает определить точную сборку, но сам по себе не является картой разделов и не подтверждает способ восстановления. Строка NFC показывает только состояние системного адаптера: она не проверяет антенну и не подтверждает доступность оплаты. Блокировка платежей банком и выключенный или неисправный NFC — разные симптомы.</div>
     </div>
 
     <div class="alert alert-info" id="model-guide-explanation">
@@ -664,7 +665,7 @@ fastboot reboot</pre>
         <span class="badge badge-warn" id="su-live-badge">Не проверено</span>
       </div>
       <div class="muted">
-        Нажмите кнопку ниже после завершения всех шагов: приложение вызовет системный бинарник <code>su -c id</code> (Magisk покажет окно запроса прав суперпользователя).
+        Проверка доступна только на телефоне: приложение вызовет <code>su -c id</code>. Root будет подтверждён для этого приложения лишь при успешном ответе с <code>uid=0</code>; менеджер может показать запрос Superuser. Наличие файла <code>su</code> и открытый загрузчик не заменяют эту проверку.
       </div>
       <div class="btn-row">
         <button class="btn btn-primary" onclick="runSuTest()">🛡 Проверить права Superuser (su)</button>
@@ -732,7 +733,8 @@ fastboot reboot</pre>
   var currentState = {
     slot: '_a',
     partBase: 'boot',
-    deviceData: {}
+    deviceData: {},
+    rootTestResult: null
   };
   var assistantUpdateAvailable = false;
 
@@ -781,7 +783,7 @@ fastboot reboot</pre>
       data = {
         manufacturer: 'Blackview',
         brand: 'Blackview',
-        appVersion: '1.3.3',
+        appVersion: '1.3.4',
         model: 'BL9000',
         device: 'BL9000',
         product: 'BL9000_RU',
@@ -807,8 +809,12 @@ fastboot reboot</pre>
         dynamicPartitions: 'true',
         adbEnabled: false,
         devOptionsEnabled: true,
-        suPaths: [],
-        hasSuBinary: false,
+        nfcFeaturePresent: null,
+        nfcAdapterPresent: false,
+        nfcEnabled: null,
+        nfcStatus: 'unknown_demo',
+        suPathCandidates: [],
+        suFileCandidateDetected: false,
         magiskInstalled: false,
         isBl9000: true,
         isBv8900: false
@@ -848,6 +854,22 @@ fastboot reboot</pre>
 
     renderDiagnostics(data);
     syncCommandsToSlot();
+  }
+
+  function renderRootAccessBadge() {
+    var badge = document.getElementById('root-status-badge');
+    if (!badge) return;
+    var result = currentState.rootTestResult;
+    if (result && result.granted === true) {
+      badge.textContent = 'UID 0 подтверждён';
+      badge.className = 'badge badge-ok';
+    } else if (result && result.granted === false) {
+      badge.textContent = 'UID 0 не подтверждён';
+      badge.className = 'badge badge-warn';
+    } else {
+      badge.textContent = 'Root не проверен';
+      badge.className = 'badge badge-info';
+    }
   }
 
   function renderDiagnostics(d) {
@@ -899,17 +921,7 @@ fastboot reboot</pre>
       readinessTitle.textContent = 'Статус Root и системы';
     }
 
-    var rootBadge = document.getElementById('root-status-badge');
-    if (d.hasSuBinary) {
-      rootBadge.textContent = 'Root найден!';
-      rootBadge.className = 'badge badge-ok';
-    } else if (d.bootloaderUnlocked) {
-      rootBadge.textContent = 'Загрузчик открыт';
-      rootBadge.className = 'badge badge-info';
-    } else {
-      rootBadge.textContent = 'Нужна подготовка';
-      rootBadge.className = 'badge badge-warn';
-    }
+    renderRootAccessBadge();
 
     var readyHtml = '';
     readyHtml += kvRow('1. Меню разработчика', d.devOptionsEnabled
@@ -939,9 +951,10 @@ fastboot reboot</pre>
     readyHtml += kvRow('5. Приложение Magisk', d.magiskInstalled
       ? '<span style="color:#34d399;">Установлено ✓</span>'
       : '<span style="color:#fbbf24;">Не установлено</span>');
-    readyHtml += kvRow('6. Бинарник su (Root)', d.hasSuBinary
-      ? '<span style="color:#34d399;">Обнаружен (' + d.suPaths.length + ') ✓</span>'
-      : '<span style="color:#94a3b8;">Пока отсутствует</span>');
+    var suCandidatePaths = Array.isArray(d.suPathCandidates) ? d.suPathCandidates : [];
+    readyHtml += kvRow('6. Файл-кандидат su (не проверка Root)', d.suFileCandidateDetected
+      ? '<span style="color:#fbbf24;">Найден (' + suCandidatePaths.length + '); uid=0 не проверялся.</span>'
+      : '<span style="color:#94a3b8;">Не найден; uid=0 не проверялся.</span>');
     document.getElementById('readiness-list').innerHTML = readyHtml;
 
     var propsHtml = '';
@@ -952,6 +965,21 @@ fastboot reboot</pre>
     propsHtml += kvRow('Номер сборки ROM', esc(d.displayId || '—'));
     propsHtml += kvRow('Build fingerprint', esc(d.fingerprint || '—'));
     propsHtml += kvRow('Патч безопасности', esc(d.securityPatch || '—'));
+    var nfcStatusText = 'Не проверено';
+    if (d.nfcStatus === 'enabled') {
+      nfcStatusText = 'Системный адаптер доступен, NFC включён';
+    } else if (d.nfcStatus === 'disabled') {
+      nfcStatusText = 'Системный адаптер доступен, NFC выключен';
+    } else if (d.nfcStatus === 'adapter_unavailable') {
+      nfcStatusText = 'Система заявляет NFC, но адаптер недоступен';
+    } else if (d.nfcStatus === 'state_unavailable') {
+      nfcStatusText = 'Адаптер найден, состояние недоступно';
+    } else if (d.nfcStatus === 'not_reported') {
+      nfcStatusText = 'Система не заявляет NFC (это не аппаратный тест)';
+    } else if (d.nfcStatus === 'unknown_demo') {
+      nfcStatusText = 'Демо-режим: состояние NFC не проверено';
+    }
+    propsHtml += kvRow('NFC (состояние Android)', esc(nfcStatusText));
     propsHtml += kvRow('Активный слот / A-B', esc((d.slotSuffix || 'нет') + ' / ' + (d.abUpdate ? 'да' : 'нет/неизвестно')));
     propsHtml += kvRow('Dynamic Partitions', esc(d.dynamicPartitions || 'неизвестно'));
     propsHtml += kvRow('Загрузчик / AVB', esc([d.flashLocked ? 'flash.locked=' + d.flashLocked : '', d.vbmetaState, d.verifiedBootState].filter(Boolean).join(' / ') || 'неизвестно'));
@@ -1076,13 +1104,15 @@ fastboot reboot</pre>
       'securityPatch', 'kernelVersion', 'dokeOs', 'slotSuffix', 'abUpdate',
       'dynamicPartitions', 'vbmetaState', 'flashLocked', 'verifiedBootState',
       'bootloaderUnlocked', 'oemUnlockSupported', 'oemUnlockAllowed',
-      'hasSuBinary', 'magiskInstalled', 'ksuInstalled', 'apatchInstalled', 'appVersion'
+      'nfcFeaturePresent', 'nfcAdapterPresent', 'nfcEnabled', 'nfcStatus',
+      'suFileCandidateDetected', 'suPathCandidates', 'magiskInstalled', 'ksuInstalled', 'apatchInstalled', 'appVersion'
     ];
     var profile = {};
     for (var i = 0; i < fields.length; i++) {
       var key = fields[i];
       if (typeof d[key] !== 'undefined') profile[key] = d[key];
     }
+    profile.rootAccessCheck = currentState.rootTestResult || { status: 'not_run' };
     copyCmd(JSON.stringify(profile, null, 2), 'Профиль устройства');
   }
 
@@ -1318,21 +1348,26 @@ fastboot reboot</pre>
       outBox.innerHTML = '<div class="alert alert-warn">Проверка <code>su</code> доступна на самом телефоне после установки APK.</div>';
       return;
     }
+    currentState.rootTestResult = null;
+    renderRootAccessBadge();
     try {
       var r = JSON.parse(window.AndroidBridge.testSuExecution());
-      if (r.granted) {
-        badge.textContent = 'ROOT АКТИВЕН ✓';
+      currentState.rootTestResult = r;
+      renderRootAccessBadge();
+      if (r.granted === true) {
+        badge.textContent = 'UID 0 подтверждён ✓';
         badge.className = 'badge badge-ok';
-        outBox.innerHTML = '<div class="alert alert-info"><strong>Поздравляем! Полноценный Root-доступ получен!</strong><br/>Ответ ядра: <code>' + esc(r.output) + '</code></div>';
+        outBox.innerHTML = '<div class="alert alert-info"><strong>Команда <code>su -c id</code> получила uid=0 для этого приложения.</strong><br/>Ответ: <code>' + esc(r.output) + '</code></div>';
       } else {
-        badge.textContent = 'Нет Root';
-        badge.className = 'badge badge-err';
-        var nextStepMessage = currentState.deviceData && currentState.deviceData.isBl9000
-          ? 'Если вы ещё не прошили патченный образ — следуйте инструкции BL9000. Если уже прошили — откройте Magisk и проверьте вкладку Superuser.'
-          : 'Инструкция по прошивке для этой модели не подтверждена; не используйте команды BL9000.';
-        outBox.innerHTML = '<div class="alert alert-warn"><strong>Команда su не дала uid=0.</strong><br/>Ответ: <code>' + esc(r.output) + '</code><br/>' + nextStepMessage + '</div>';
+        badge.textContent = 'UID 0 не получен';
+        badge.className = 'badge badge-warn';
+        outBox.innerHTML = '<div class="alert alert-warn"><strong>Команда <code>su -c id</code> не подтвердила root-права этому приложению.</strong><br/>Ответ: <code>' + esc(r.output) + '</code><br/>Это не доказывает, что root отсутствует во всех конфигурациях. Если менеджер прав установлен, проверьте в нём запрос для Blackview Root Помощника.</div>';
       }
     } catch (e) {
+      currentState.rootTestResult = null;
+      renderRootAccessBadge();
+      badge.textContent = 'Ошибка проверки';
+      badge.className = 'badge badge-err';
       outBox.innerHTML = '<div class="alert alert-danger">Ошибка вызова: ' + esc(e) + '</div>';
     }
   }

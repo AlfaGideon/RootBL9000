@@ -14,6 +14,7 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
+import android.nfc.NfcAdapter;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
@@ -45,6 +46,7 @@ import java.security.MessageDigest;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
 
@@ -461,7 +463,7 @@ public class MainActivity extends Activity {
                     connection.setReadTimeout(20000);
                     connection.setUseCaches(false);
                     connection.setRequestProperty("Cache-Control", "no-cache");
-                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.3");
+                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.4");
                     connection.setRequestProperty("Accept", "application/json");
                     int responseCode = connection.getResponseCode();
                     if (responseCode != HttpURLConnection.HTTP_OK) {
@@ -614,7 +616,7 @@ public class MainActivity extends Activity {
                     connection.setConnectTimeout(25000);
                     connection.setReadTimeout(45000);
                     connection.setUseCaches(false);
-                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.3");
+                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.4");
                     connection.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
 
                     int responseCode = connection.getResponseCode();
@@ -1158,8 +1160,26 @@ public class MainActivity extends Activity {
                 } catch (Throwable ignored) {
                 }
 
-                // Check root / su binaries
-                String[] suPaths = new String[]{
+                boolean nfcFeaturePresent = getPackageManager().hasSystemFeature(PackageManager.FEATURE_NFC);
+                boolean nfcAdapterPresent = false;
+                Boolean nfcEnabled = null;
+                try {
+                    NfcAdapter nfcAdapter = NfcAdapter.getDefaultAdapter(MainActivity.this);
+                    nfcAdapterPresent = nfcAdapter != null;
+                    if (nfcAdapter != null) {
+                        nfcEnabled = nfcAdapter.isEnabled();
+                    }
+                } catch (Throwable ignored) {
+                }
+                String nfcStatus;
+                if (nfcAdapterPresent) {
+                    nfcStatus = nfcEnabled != null ? (nfcEnabled ? "enabled" : "disabled") : "state_unavailable";
+                } else {
+                    nfcStatus = nfcFeaturePresent ? "adapter_unavailable" : "not_reported";
+                }
+
+                // A filesystem path is only a clue; it does not prove this app can obtain uid=0.
+                String[] suCandidatePaths = new String[]{
                         "/system/bin/su",
                         "/system/xbin/su",
                         "/sbin/su",
@@ -1167,14 +1187,13 @@ public class MainActivity extends Activity {
                         "/apex/com.android.runtime/bin/su",
                         "/data/local/xbin/su",
                         "/data/local/bin/su",
-                        "/data/adb/magisk",
                         "/debug_ramdisk/su"
                 };
-                JSONArray foundSu = new JSONArray();
-                for (int i = 0; i < suPaths.length; i++) {
-                    File f = new File(suPaths[i]);
-                    if (f.exists()) {
-                        foundSu.put(suPaths[i]);
+                JSONArray foundSuCandidates = new JSONArray();
+                for (int i = 0; i < suCandidatePaths.length; i++) {
+                    File candidate = new File(suCandidatePaths[i]);
+                    if (candidate.isFile()) {
+                        foundSuCandidates.put(suCandidatePaths[i]);
                     }
                 }
 
@@ -1226,8 +1245,12 @@ public class MainActivity extends Activity {
 
                 json.put("adbEnabled", adbEnabled == 1);
                 json.put("devOptionsEnabled", devOptionsEnabled == 1);
-                json.put("suPaths", foundSu);
-                json.put("hasSuBinary", foundSu.length() > 0);
+                json.put("nfcFeaturePresent", nfcFeaturePresent);
+                json.put("nfcAdapterPresent", nfcAdapterPresent);
+                json.put("nfcEnabled", nfcEnabled != null ? nfcEnabled : JSONObject.NULL);
+                json.put("nfcStatus", nfcStatus);
+                json.put("suPathCandidates", foundSuCandidates);
+                json.put("suFileCandidateDetected", foundSuCandidates.length() > 0);
                 json.put("magiskInstalled", magiskInstalled);
                 json.put("ksuInstalled", ksuInstalled);
                 json.put("apatchInstalled", apatchInstalled);
@@ -1246,15 +1269,24 @@ public class MainActivity extends Activity {
             try {
                 JSONObject res = new JSONObject();
                 p = Runtime.getRuntime().exec(new String[]{"su", "-c", "id"});
+                if (!p.waitFor(45, TimeUnit.SECONDS)) {
+                    p.destroyForcibly();
+                    res.put("granted", false);
+                    res.put("exitCode", -1);
+                    res.put("output", "Тайм-аут: su не завершилась за 45 секунд. Проверьте, не ожидает ли менеджер root подтверждения.");
+                    return res.toString();
+                }
                 BufferedReader outReader = new BufferedReader(new InputStreamReader(p.getInputStream()));
                 BufferedReader errReader = new BufferedReader(new InputStreamReader(p.getErrorStream()));
                 String outLine = outReader.readLine();
                 String errLine = errReader.readLine();
-                int exitCode = p.waitFor();
+                int exitCode = p.exitValue();
                 outReader.close();
                 errReader.close();
 
-                boolean granted = exitCode == 0 && outLine != null && outLine.contains("uid=0");
+                boolean uidIsZero = outLine != null && ("uid=0".equals(outLine)
+                        || outLine.startsWith("uid=0(") || outLine.startsWith("uid=0 "));
+                boolean granted = exitCode == 0 && uidIsZero;
                 res.put("granted", granted);
                 res.put("exitCode", exitCode);
                 res.put("output", outLine != null ? outLine : (errLine != null ? errLine : ""));
