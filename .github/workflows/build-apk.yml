@@ -120,76 +120,53 @@ jobs:
           name: BL9000-Root-Assistant-unsigned
           path: dist
 
-      - name: Sign release with the sole protected Actions secret
+      - name: Install pinned RSA key-generation dependency
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/bl9000-signing-venv"
+          "$RUNNER_TEMP/bl9000-signing-venv/bin/python" -m pip install \
+            --disable-pip-version-check \
+            --no-cache-dir \
+            -r scripts/signing-requirements.txt
+          "$RUNNER_TEMP/bl9000-signing-venv/bin/python" scripts/test_signing_derivation.py
+
+      - name: Derive stable signing keystore from the one passphrase and sign APK
         env:
           ANDROID_SIGNING_BUNDLE: ${{ secrets.ANDROID_SIGNING_BUNDLE }}
         run: |
           set -euo pipefail
           if [[ -z "${ANDROID_SIGNING_BUNDLE:-}" ]]; then
-            echo "::error title=Signing secret missing::Create the one GitHub Actions Secret named ANDROID_SIGNING_BUNDLE. See README.md for the local helper."
+            echo "::error title=Signing phrase missing::Set the single repository secret ANDROID_SIGNING_BUNDLE to your high-entropy passphrase."
+            exit 1
+          fi
+          if [[ "$ANDROID_SIGNING_BUNDLE" == \{* ]]; then
+            echo "::error title=Unexpected JSON bundle::ANDROID_SIGNING_BUNDLE is now a plain passphrase; it deterministically derives the keystore."
+            exit 1
+          fi
+          if [[ ${#ANDROID_SIGNING_BUNDLE} -lt 12 ]]; then
+            echo "::error title=Signing phrase too short::Use a high-entropy passphrase of at least 12 characters; six or more random words are recommended."
+            exit 1
+          fi
+          if [[ "$ANDROID_SIGNING_BUNDLE" == *$'\n'* || "$ANDROID_SIGNING_BUNDLE" == *$'\r'* ]]; then
+            echo "::error title=Invalid signing phrase::Use a single-line passphrase."
             exit 1
           fi
 
           umask 077
           SIGNING_DIR="$RUNNER_TEMP/bl9000-signing"
           mkdir -p "$SIGNING_DIR"
-          NEW_KEYSTORE="$SIGNING_DIR/new-signing-keystore"
-          NEW_PASSWORD_FILE="$SIGNING_DIR/new-signing-password"
-          NEW_ALIAS_FILE="$SIGNING_DIR/new-signing-alias"
-          python3 - "$SIGNING_DIR" <<'PY'
-          import base64
-          import json
-          import os
-          import sys
-          from pathlib import Path
-
-          signing_dir = Path(sys.argv[1])
-          try:
-              bundle = json.loads(os.environ["ANDROID_SIGNING_BUNDLE"])
-          except (KeyError, json.JSONDecodeError) as exc:
-              raise SystemExit("ANDROID_SIGNING_BUNDLE is not valid JSON.") from exc
-          if not isinstance(bundle, dict) or bundle.get("format") != "bl9000-signing-bundle-v1":
-              raise SystemExit("Unsupported ANDROID_SIGNING_BUNDLE format.")
-          keystore_type = bundle.get("keystoreType")
-          if keystore_type not in ("JKS", "PKCS12"):
-              raise SystemExit("Signing bundle has an unsupported keystore type.")
-          encoded_keystore = bundle.get("keystoreBase64")
-          password = bundle.get("password")
-          key_alias = bundle.get("keyAlias", "")
-          if not isinstance(encoded_keystore, str) or not isinstance(password, str) or not password:
-              raise SystemExit("Signing bundle is missing the keystore or passphrase.")
-          if "\n" in password or "\r" in password:
-              raise SystemExit("The passphrase must not contain a newline.")
-          if not isinstance(key_alias, str) or "\n" in key_alias or "\r" in key_alias:
-              raise SystemExit("Signing bundle contains an invalid key alias.")
-          try:
-              keystore = base64.b64decode(encoded_keystore, validate=True)
-          except (ValueError, base64.binascii.Error) as exc:
-              raise SystemExit("Signing bundle keystore data is not valid Base64.") from exc
-          if not keystore:
-              raise SystemExit("Signing bundle contains an empty keystore.")
-          if keystore_type == "JKS" and not keystore.startswith(bytes.fromhex("feedfeed")):
-              raise SystemExit("The bundle says JKS, but its keystore data is not JKS.")
-          if keystore_type == "PKCS12" and not keystore.startswith(b"\x30"):
-              raise SystemExit("The bundle says PKCS12, but its keystore data is not PKCS12.")
-
-          key_path = signing_dir / "new-signing-keystore"
-          password_path = signing_dir / "new-signing-password"
-          alias_path = signing_dir / "new-signing-alias"
-          key_path.write_bytes(keystore)
-          password_path.write_text(password + "\n", encoding="utf-8")
-          alias_path.write_text(key_alias, encoding="utf-8")
-          for path in (key_path, password_path, alias_path):
-              path.chmod(0o600)
-          (signing_dir / "new-signing-keystore-type").write_text(keystore_type, encoding="ascii")
-          PY
-
-          NEW_KEYSTORE_TYPE="$(cat "$SIGNING_DIR/new-signing-keystore-type")"
-          NEW_KEY_ALIAS="$(cat "$NEW_ALIAS_FILE")"
-          NEW_KEY_ALIAS_ARGS=()
-          if [[ -n "$NEW_KEY_ALIAS" ]]; then
-            NEW_KEY_ALIAS_ARGS=(--ks-key-alias "$NEW_KEY_ALIAS")
-          fi
+          NEW_KEYSTORE="$SIGNING_DIR/bl9000-signing.p12"
+          PASSWORD_FILE="$SIGNING_DIR/signing-passphrase"
+          printf '%s\n' "$ANDROID_SIGNING_BUNDLE" > "$PASSWORD_FILE"
+          chmod 600 "$PASSWORD_FILE"
+          ANDROID_SIGNING_BUNDLE="$ANDROID_SIGNING_BUNDLE" \
+            "$RUNNER_TEMP/bl9000-signing-venv/bin/python" \
+            scripts/derive_signing_keystore.py "$NEW_KEYSTORE"
+          keytool -list \
+            -storetype PKCS12 \
+            -keystore "$NEW_KEYSTORE" \
+            -storepass:env ANDROID_SIGNING_BUNDLE \
+            -alias bl9000 > /dev/null
 
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           BUILD_TOOLS="$SDK_DIR/build-tools/34.0.0"
@@ -200,10 +177,6 @@ jobs:
             echo "::error::Required Android build-tools binaries are missing."
             exit 1
           fi
-          if [[ -e "$GITHUB_WORKSPACE/keystore/bl9000.jks" ]]; then
-            echo "::error title=Legacy keystore still in current tree::Remove the old keystore; v1.2.0 is signed with the new key only."
-            exit 1
-          fi
 
           UNSIGNED_APK="$GITHUB_WORKSPACE/dist/BL9000-Root-Assistant-unsigned.apk"
           ALIGNED_APK="$SIGNING_DIR/BL9000-Root-Assistant-aligned.apk"
@@ -212,10 +185,10 @@ jobs:
           "$ZIPALIGN" -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
           "$APKSIGNER" sign \
             --ks "$NEW_KEYSTORE" \
-            --ks-type "$NEW_KEYSTORE_TYPE" \
-            "${NEW_KEY_ALIAS_ARGS[@]}" \
-            --ks-pass "file:$NEW_PASSWORD_FILE" \
-            --key-pass "file:$NEW_PASSWORD_FILE" \
+            --ks-type PKCS12 \
+            --ks-key-alias bl9000 \
+            --ks-pass "file:$PASSWORD_FILE" \
+            --key-pass "file:$PASSWORD_FILE" \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
