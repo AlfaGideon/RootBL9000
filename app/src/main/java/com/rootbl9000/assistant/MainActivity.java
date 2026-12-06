@@ -461,7 +461,7 @@ public class MainActivity extends Activity {
                     connection.setReadTimeout(20000);
                     connection.setUseCaches(false);
                     connection.setRequestProperty("Cache-Control", "no-cache");
-                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.2");
+                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.3");
                     connection.setRequestProperty("Accept", "application/json");
                     int responseCode = connection.getResponseCode();
                     if (responseCode != HttpURLConnection.HTTP_OK) {
@@ -614,7 +614,7 @@ public class MainActivity extends Activity {
                     connection.setConnectTimeout(25000);
                     connection.setReadTimeout(45000);
                     connection.setUseCaches(false);
-                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.2");
+                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.3");
                     connection.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
 
                     int responseCode = connection.getResponseCode();
