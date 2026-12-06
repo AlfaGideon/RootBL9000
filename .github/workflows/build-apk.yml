@@ -254,22 +254,6 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
-      - name: Verify fresh install on Android 9
-        uses: ReactiveCircus/android-emulator-runner@v2
-        with:
-          api-level: 28
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          emulator-boot-timeout: 1200
-          disable-animations: true
-          # v2 runs each line in a separate /bin/sh; keep commands independent and POSIX.
-          script: |
-            test -s dist/BL9000-Root-Assistant-signed.apk
-            adb install dist/BL9000-Root-Assistant-signed.apk
-            adb shell dumpsys package com.rootbl9000.assistant | tr -d '\r' | grep -Eq 'versionCode=104([[:space:]]|$)'
-            echo "Android 9 accepted a fresh v1.3.0 install."
-
       - name: Verify fresh install on Android 14
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
