@@ -35,6 +35,23 @@ def main() -> None:
     if certificate.public_key().public_numbers() != private_key.public_key().public_numbers():
         raise SystemExit("Test certificate does not match its derived private key.")
 
+    passthrough_phrases = (
+        "x",
+        "{ordinary phrase, not a JSON bundle}",
+        "  punctuation !? $ and preserved edge spaces  ",
+        "строка с Unicode\nи второй строкой",
+    )
+    for phrase in passthrough_phrases:
+        parsed = module.parse_signing_phrase(phrase)
+        if parsed != phrase or parsed.encode("utf-8") != phrase.encode("utf-8"):
+            raise SystemExit("Signing phrase parsing must preserve the exact supplied text.")
+    for missing_phrase in (None, ""):
+        try:
+            module.parse_signing_phrase(missing_phrase)
+        except ValueError:
+            continue
+        raise SystemExit("Only a missing or empty signing phrase should be rejected.")
+
     unicode_phrase = "BL9000 фраза для теста — только тест"
     store_password_1 = module.derive_keystore_password(unicode_phrase)
     store_password_2 = module.derive_keystore_password(unicode_phrase)
