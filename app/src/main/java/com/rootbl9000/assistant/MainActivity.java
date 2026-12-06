@@ -306,7 +306,7 @@ public class MainActivity extends Activity {
                     connection.setReadTimeout(20000);
                     connection.setUseCaches(false);
                     connection.setRequestProperty("Cache-Control", "no-cache");
-                    connection.setRequestProperty("User-Agent", "BL9000-Root-Assistant/1.2.0");
+                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.0");
                     connection.setRequestProperty("Accept", "application/json");
                     int responseCode = connection.getResponseCode();
                     if (responseCode != HttpURLConnection.HTTP_OK) {
@@ -363,7 +363,7 @@ public class MainActivity extends Activity {
                         return;
                     }
 
-                    ToolRelease update = new ToolRelease("assistant-update", "BL9000 Root Помощник",
+                    ToolRelease update = new ToolRelease("assistant-update", "Blackview Root Помощник",
                             versionName, packageName, fileName, apkUrl, sha256.toLowerCase(Locale.US),
                             size, targetVersionCode);
                     availableAssistantUpdate = update;
@@ -459,7 +459,7 @@ public class MainActivity extends Activity {
                     connection.setConnectTimeout(25000);
                     connection.setReadTimeout(45000);
                     connection.setUseCaches(false);
-                    connection.setRequestProperty("User-Agent", "BL9000-Root-Assistant/1.2.0");
+                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.0");
                     connection.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
 
                     int responseCode = connection.getResponseCode();
@@ -559,7 +559,7 @@ public class MainActivity extends Activity {
             pendingInstallTool = tool;
             pendingInstallApk = apkFile;
             notifyToolStatus(tool.id, "permission", 100,
-                    "Разрешите установку неизвестных приложений именно для «BL9000 Root Помощник», затем вернитесь назад.");
+                    "Разрешите установку неизвестных приложений именно для «Blackview Root Помощник», затем вернитесь назад.");
             try {
                 Intent settingsIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getPackageName()));
@@ -1029,9 +1029,9 @@ public class MainActivity extends Activity {
                 boolean ksuInstalled = isPackageInstalled("me.weishu.kernelsu");
                 boolean apatchInstalled = isPackageInstalled("me.bmax.apatch");
 
-                boolean isBl9000 = model.toUpperCase().contains("BL9000")
-                        || device.toUpperCase().contains("BL9000")
-                        || product.toUpperCase().contains("BL9000");
+                String modelIdentifiers = (model + " " + device + " " + product).toUpperCase(Locale.ROOT);
+                boolean isBl9000 = modelIdentifiers.contains("BL9000");
+                boolean isBv8900 = modelIdentifiers.contains("BV8900");
 
                 boolean bootloaderUnlocked = "unlocked".equalsIgnoreCase(vbmetaState)
                         || "0".equals(flashLocked)
@@ -1077,6 +1077,7 @@ public class MainActivity extends Activity {
                 json.put("ksuInstalled", ksuInstalled);
                 json.put("apatchInstalled", apatchInstalled);
                 json.put("isBl9000", isBl9000);
+                json.put("isBv8900", isBv8900);
 
                 return json.toString();
             } catch (Exception e) {

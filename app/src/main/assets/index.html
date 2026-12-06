@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>BL9000 Root Помощник</title>
+<title>Blackview Root Помощник</title>
 <style>
   :root {
     --bg: #0b1120;
@@ -326,6 +326,7 @@
   }
   .nav-item .icon { font-size: 18px; line-height: 1; }
   .nav-item.active { color: var(--accent); }
+  .nav-item:disabled { opacity: 0.4; cursor: not-allowed; }
 </style>
 </head>
 <body>
@@ -334,8 +335,8 @@
   <div class="brand">
     <div class="logo-badge">#</div>
     <div>
-      <div class="brand-title">BL9000 Root Помощник</div>
-      <div class="brand-sub" id="hdr-sub">MediaTek Dimensity 8020 (MT6891)</div>
+      <div class="brand-title">Blackview Root Помощник</div>
+      <div class="brand-sub" id="hdr-sub">Диагностика Blackview</div>
     </div>
   </div>
   <button class="refresh-btn" onclick="refreshAll()">↻ Обновить</button>
@@ -344,7 +345,8 @@
 <main>
   <!-- ВКЛАДКА 1: ДИАГНОСТИКА -->
   <section id="tab-diag" class="tab-panel active">
-    <div class="slot-hero">
+    <div class="alert alert-warn" id="device-support-notice" style="display:none;"></div>
+    <div class="slot-hero" id="slot-hero">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <span style="font-size:12.5px;color:#cbd5e1;font-weight:600;">ЦЕЛЕВОЙ РАЗДЕЛ ДЛЯ ПАТЧИНГА:</span>
         <span class="badge badge-info" id="ab-badge">A/B Схема</span>
@@ -358,7 +360,7 @@
     <div class="card">
       <div class="card-title">
         <span>Обновление приложения по воздуху</span>
-        <span class="badge badge-info" id="assistant-version-badge">v1.2.0</span>
+        <span class="badge badge-info" id="assistant-version-badge">v1.3.0</span>
       </div>
       <div class="muted">Проверка версии выполняется внутри помощника. Доступный APK скачивается напрямую, проверяется по размеру, SHA-256 и версии, затем Android открывает системное подтверждение установки.</div>
       <div class="btn-row">
@@ -371,7 +373,7 @@
 
     <div class="card">
       <div class="card-title">
-        <span>Готовность к получению Root</span>
+        <span id="root-readiness-title">Готовность к получению Root</span>
         <span class="badge badge-warn" id="root-status-badge">Проверка...</span>
       </div>
       <div class="kv-grid" id="readiness-list"></div>
@@ -390,9 +392,9 @@
       <div class="kv-grid" id="device-props-list"></div>
     </div>
 
-    <div class="alert alert-info">
+    <div class="alert alert-info" id="model-guide-explanation">
       <strong>Почему нельзя получить Root «в 1 клик» без ПК?</strong><br/>
-      Blackview BL9000 работает на Android 13/14 (ядро GKI + защита AVB 2.0 <code>vbmeta</code>). Старые эксплойты вроде KingRoot / Framaroot на нём физически не работают. Единственный честный, безопасный и проверенный владельцами BL9000 способ — <strong>разблокировка загрузчика + дамп вашего родного <code>boot</code> через MTKClient + патч в Magisk</strong>. Это приложение автоматизирует диагностику вашего слота, проверку образа и генерацию точных скриптов!
+      Гайд по прошивке показывается только на распознанном BL9000. Для других моделей доступна диагностика, пока не проверены их разделы и способы восстановления.
     </div>
   </section>
 
@@ -561,7 +563,7 @@ fastboot reboot</pre>
     <div class="card">
       <div class="card-title"><span>Официальные приложения: скачать и установить</span></div>
       <div class="muted">Нажмите кнопку нужного приложения: APK загрузится прямо в помощник из закреплённого официального релиза, затем будет проверен по SHA-256 и передан системному установщику Android. На страницы GitHub переходить и выбирать файл вручную не нужно.</div>
-      <div class="alert alert-info"><strong>Важно:</strong> Android обязательно попросит подтвердить установку. При первом запуске может понадобиться разрешить установку приложений из «BL9000 Root Помощник». Версии закреплены в этой сборке и не подменяются автоматически на каждый новый релиз; отсутствие ошибок или совместимость с каждой прошивкой не гарантируются.</div>
+      <div class="alert alert-info"><strong>Важно:</strong> Android обязательно попросит подтвердить установку. При первом запуске может понадобиться разрешить установку приложений из «Blackview Root Помощник». Версии закреплены в этой сборке и не подменяются автоматически на каждый новый релиз; отсутствие ошибок или совместимость с каждой прошивкой не гарантируются.</div>
 
       <div class="tool-install-list">
         <div class="tool-install-card">
@@ -600,13 +602,13 @@ fastboot reboot</pre>
 </main>
 
 <nav class="bottom-nav">
-  <button class="nav-item active" onclick="switchTab('diag', this)">
+  <button class="nav-item active" id="nav-diag" onclick="switchTab('diag', this)">
     <span class="icon">📡</span><span>Диагностика</span>
   </button>
-  <button class="nav-item" onclick="switchTab('guide', this)">
+  <button class="nav-item" id="nav-guide" onclick="switchTab('guide', this)">
     <span class="icon">📖</span><span>Инструкция</span>
   </button>
-  <button class="nav-item" onclick="switchTab('scripts', this)">
+  <button class="nav-item" id="nav-scripts" onclick="switchTab('scripts', this)">
     <span class="icon">💻</span><span>Скрипты ПК</span>
   </button>
   <button class="nav-item" onclick="switchTab('tools', this)">
@@ -627,6 +629,10 @@ fastboot reboot</pre>
   }
 
   function switchTab(tabId, btnEl) {
+    if ((tabId === 'guide' || tabId === 'scripts')
+        && !(currentState.deviceData && currentState.deviceData.isBl9000 === true)) {
+      return;
+    }
     var panels = document.querySelectorAll('.tab-panel');
     for (var i = 0; i < panels.length; i++) panels[i].classList.remove('active');
     var target = document.getElementById('tab-' + tabId);
@@ -663,7 +669,7 @@ fastboot reboot</pre>
       data = {
         manufacturer: 'Blackview',
         brand: 'Blackview',
-        appVersion: '1.2.0',
+        appVersion: '1.3.0',
         model: 'BL9000',
         device: 'BL9000',
         product: 'BL9000_RU',
@@ -692,11 +698,37 @@ fastboot reboot</pre>
         suPaths: [],
         hasSuBinary: false,
         magiskInstalled: false,
-        isBl9000: true
+        isBl9000: true,
+        isBv8900: false
       };
     }
 
     currentState.deviceData = data;
+    var isBl9000 = data.isBl9000 === true;
+    var isBv8900 = data.isBv8900 === true;
+    var supportNotice = document.getElementById('device-support-notice');
+    var guideNav = document.getElementById('nav-guide');
+    var scriptsNav = document.getElementById('nav-scripts');
+    var slotHero = document.getElementById('slot-hero');
+
+    supportNotice.style.display = isBl9000 ? 'none' : 'block';
+    if (isBv8900) {
+      supportNotice.innerHTML = '<strong>Blackview BV8900 распознан — доступна диагностика.</strong><br/>Инструкция и скрипты прошивки пока отключены: схема разделов и процедура восстановления для BV8900 не подтверждены. Не используйте на этой модели команды и образы из гайда BL9000.';
+    } else if (!isBl9000) {
+      supportNotice.innerHTML = '<strong>Это не подтверждённая модель BL9000.</strong><br/>Доступна общая диагностика; инструкция и скрипты прошивки BL9000 отключены, чтобы не предложить несовместимые разделы или команды.';
+    }
+    if (guideNav) guideNav.disabled = !isBl9000;
+    if (scriptsNav) scriptsNav.disabled = !isBl9000;
+    var scriptControls = document.querySelectorAll('#tab-scripts button');
+    for (var controlIndex = 0; controlIndex < scriptControls.length; controlIndex++) {
+      scriptControls[controlIndex].disabled = !isBl9000;
+    }
+    if (slotHero) slotHero.style.display = isBl9000 ? '' : 'none';
+    if (!isBl9000 && (document.getElementById('tab-guide').classList.contains('active')
+        || document.getElementById('tab-scripts').classList.contains('active'))) {
+      switchTab('diag', document.getElementById('nav-diag'));
+    }
+
     var appVersionBadge = document.getElementById('assistant-version-badge');
     if (appVersionBadge && data.appVersion) appVersionBadge.textContent = 'v' + data.appVersion;
     var detectedSlot = (data.slotSuffix === '_b') ? '_b' : '_a';
@@ -728,12 +760,31 @@ fastboot reboot</pre>
     }
 
     var modelBadge = document.getElementById('model-match-badge');
+    var guideExplanation = document.getElementById('model-guide-explanation');
     if (d.isBl9000) {
       modelBadge.textContent = 'BL9000 Распознан ✓';
       modelBadge.className = 'badge badge-ok';
+      guideExplanation.className = 'alert alert-info';
+      guideExplanation.innerHTML = '<strong>Почему нельзя получить Root «в 1 клик» без ПК?</strong><br/>Blackview BL9000 работает на Android 13/14 (ядро GKI + защита AVB 2.0 <code>vbmeta</code>). Старые эксплойты вроде KingRoot / Framaroot на нём не работают. Проверенный для BL9000 сценарий — разблокировка загрузчика, получение родного образа загрузки и патч в Magisk. Используйте команды ниже только для подтверждённой конфигурации BL9000.';
+    } else if (d.isBv8900) {
+      modelBadge.textContent = 'BV8900 • диагностика';
+      modelBadge.className = 'badge badge-warn';
+      guideExplanation.className = 'alert alert-warn';
+      guideExplanation.innerHTML = '<strong>BV8900 распознан.</strong><br/>Помощник показывает системные параметры и статус root, но не предлагает прошивку: инструкции BL9000 не подходят автоматически к BV8900. Для добавления безопасного root-сценария нужно отдельно подтвердить версию прошивки, раздел загрузки и способ восстановления.';
     } else {
       modelBadge.textContent = esc(d.model || 'Android');
       modelBadge.className = 'badge badge-info';
+      guideExplanation.className = 'alert alert-warn';
+      guideExplanation.innerHTML = '<strong>Профиль прошивки не подтверждён.</strong><br/>Доступна общая диагностика. Инструкция и команды прошивки BL9000 отключены для других моделей.';
+    }
+
+    var readinessTitle = document.getElementById('root-readiness-title');
+    if (d.isBl9000) {
+      readinessTitle.textContent = 'Готовность к получению Root (BL9000)';
+    } else if (d.isBv8900) {
+      readinessTitle.textContent = 'Статус Root и системы (BV8900)';
+    } else {
+      readinessTitle.textContent = 'Статус Root и системы';
     }
 
     var rootBadge = document.getElementById('root-status-badge');
@@ -783,12 +834,12 @@ fastboot reboot</pre>
 
     var propsHtml = '';
     propsHtml += kvRow('Модель / Устройство', esc((d.manufacturer || '') + ' ' + (d.model || '') + ' (' + (d.device || '') + ')'));
-    propsHtml += kvRow('Платформа / SoC', esc((d.platform || 'mt6891') + (d.socModel ? ' • ' + d.socModel : '')));
+    propsHtml += kvRow('Платформа / SoC', esc((d.platform || 'неизвестно') + (d.socModel ? ' • ' + d.socModel : '')));
     propsHtml += kvRow('Версия Android', esc((d.androidRelease || '') + ' (SDK ' + (d.sdkInt || '') + ')'));
     propsHtml += kvRow('Номер сборки ROM', esc(d.displayId || '—'));
     propsHtml += kvRow('Патч безопасности', esc(d.securityPatch || '—'));
     propsHtml += kvRow('Активный слот', esc(d.slotSuffix || 'нет / _a'));
-    propsHtml += kvRow('Dynamic Partitions', esc(d.dynamicPartitions || 'true'));
+    propsHtml += kvRow('Dynamic Partitions', esc(d.dynamicPartitions || 'неизвестно'));
     propsHtml += kvRow('Ядро Linux', esc(d.kernelVersion || '—'));
     document.getElementById('device-props-list').innerHTML = propsHtml;
   }
@@ -804,6 +855,14 @@ fastboot reboot</pre>
   }
 
   function syncCommandsToSlot() {
+    if (!currentState.deviceData || currentState.deviceData.isBl9000 !== true) {
+      var unavailableMessage = 'Скрипты прошивки отключены: подтверждённый профиль доступен только для BL9000.';
+      document.getElementById('win-script-preview').textContent = unavailableMessage;
+      document.getElementById('lin-script-preview').textContent = unavailableMessage;
+      document.getElementById('rescue-cmd').textContent = unavailableMessage;
+      document.getElementById('script-slot-badge').textContent = 'Отключено';
+      return;
+    }
     var s = currentState.slot;
     var p = currentState.partBase;
     var fullPart = p + s;
@@ -1023,6 +1082,7 @@ fastboot reboot</pre>
   };
 
   function saveWinScript() {
+    if (!(currentState.deviceData && currentState.deviceData.isBl9000 === true)) return;
     var txt = document.getElementById('win-script-preview').textContent;
     var name = 'root_bl9000' + currentState.slot + '.bat';
     if (hasBridge()) window.AndroidBridge.saveScriptFile(name, txt);
@@ -1030,6 +1090,7 @@ fastboot reboot</pre>
   }
 
   function saveLinScript() {
+    if (!(currentState.deviceData && currentState.deviceData.isBl9000 === true)) return;
     var txt = document.getElementById('lin-script-preview').textContent;
     var name = 'root_bl9000' + currentState.slot + '.sh';
     if (hasBridge()) window.AndroidBridge.saveScriptFile(name, txt);
@@ -1089,7 +1150,10 @@ fastboot reboot</pre>
       } else {
         badge.textContent = 'Нет Root';
         badge.className = 'badge badge-err';
-        outBox.innerHTML = '<div class="alert alert-warn"><strong>Команда su не дала uid=0.</strong><br/>Ответ: <code>' + esc(r.output) + '</code><br/>Если вы ещё не прошили патченный образ — следуйте вкладке «Инструкция». Если уже прошили — откройте Magisk и проверьте вкладку Superuser.</div>';
+        var nextStepMessage = currentState.deviceData && currentState.deviceData.isBl9000
+          ? 'Если вы ещё не прошили патченный образ — следуйте инструкции BL9000. Если уже прошили — откройте Magisk и проверьте вкладку Superuser.'
+          : 'Инструкция по прошивке для этой модели не подтверждена; не используйте команды BL9000.';
+        outBox.innerHTML = '<div class="alert alert-warn"><strong>Команда su не дала uid=0.</strong><br/>Ответ: <code>' + esc(r.output) + '</code><br/>' + nextStepMessage + '</div>';
       }
     } catch (e) {
       outBox.innerHTML = '<div class="alert alert-danger">Ошибка вызова: ' + esc(e) + '</div>';
