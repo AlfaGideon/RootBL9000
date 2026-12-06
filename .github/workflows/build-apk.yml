@@ -139,19 +139,6 @@ jobs:
             echo "::error title=Signing phrase missing::Set the single repository secret ANDROID_SIGNING_BUNDLE to your high-entropy passphrase."
             exit 1
           fi
-          if [[ "$ANDROID_SIGNING_BUNDLE" == \{* ]]; then
-            echo "::error title=Unexpected JSON bundle::ANDROID_SIGNING_BUNDLE is a plain passphrase; it deterministically derives the keystore."
-            exit 1
-          fi
-          if [[ ${#ANDROID_SIGNING_BUNDLE} -lt 12 ]]; then
-            echo "::error title=Signing phrase too short::Use a high-entropy passphrase of at least 12 characters; six or more random words are recommended."
-            exit 1
-          fi
-          if [[ "$ANDROID_SIGNING_BUNDLE" == *$'\n'* || "$ANDROID_SIGNING_BUNDLE" == *$'\r'* ]]; then
-            echo "::error title=Invalid signing phrase::Use a single-line passphrase."
-            exit 1
-          fi
-
           umask 077
           SIGNING_DIR="$RUNNER_TEMP/bl9000-signing"
           mkdir -p "$SIGNING_DIR"

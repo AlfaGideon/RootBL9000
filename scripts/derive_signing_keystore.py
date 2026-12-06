@@ -28,8 +28,14 @@ from cryptography.x509.oid import NameOID
 PBKDF2_ITERATIONS = 300_000
 RSA_BITS = 2048
 RSA_PUBLIC_EXPONENT = 65_537
-MIN_PHRASE_LENGTH = 12
 DOMAIN = b"BL9000-ROOT-ASSISTANT-SIGNING-V1:"
+
+
+def parse_signing_phrase(value: str | None) -> str:
+    """Return the secret exactly as supplied, requiring only a non-empty value."""
+    if value is None or value == "":
+        raise ValueError("ANDROID_SIGNING_BUNDLE must not be empty.")
+    return value
 
 
 def derive_keystore_password(phrase: str) -> str:
@@ -114,12 +120,10 @@ def main() -> int:
         )
         return 2
 
-    phrase = os.environ.get("ANDROID_SIGNING_BUNDLE", "")
-    if len(phrase) < MIN_PHRASE_LENGTH or "\n" in phrase or "\r" in phrase:
-        print(
-            "ANDROID_SIGNING_BUNDLE must be a single-line phrase of at least 12 characters.",
-            file=sys.stderr,
-        )
+    try:
+        phrase = parse_signing_phrase(os.environ.get("ANDROID_SIGNING_BUNDLE"))
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
         return 2
 
     output_path = Path(sys.argv[1]).expanduser().resolve()
