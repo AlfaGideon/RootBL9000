@@ -454,7 +454,7 @@
     <div class="card">
       <div class="card-title">
         <span>Обновление приложения по воздуху</span>
-        <span class="badge badge-info" id="assistant-version-badge">v1.3.2</span>
+        <span class="badge badge-info" id="assistant-version-badge">v1.3.3</span>
       </div>
       <div class="muted">Проверка версии выполняется внутри помощника. Доступный APK скачивается напрямую, проверяется по размеру, SHA-256 и версии, затем Android открывает системное подтверждение установки.</div>
       <div class="btn-row">
@@ -483,13 +483,13 @@
         <span>Связь телефон → телефон (Wi-Fi)</span>
         <span class="badge badge-info" id="wifi-link-badge">Не подключено</span>
       </div>
-      <div class="muted">Подключите оба телефона к одной обычной Wi-Fi-сети. На BV8900 нажмите «Получатель», на втором телефоне — «Источник». Приложение обнаружит BV8900 в локальной сети и сравнит пакет, протокол и точные версии (название и код). На обоих телефонах нужна v1.3.2. USB-C кабель не нужен; если Android запросит «Устройства поблизости», разрешите доступ. Системную «Отладку по Wi-Fi» и ADB pairing включать не требуется — это связь самих приложений.</div>
+      <div class="muted">Подключите оба телефона к одной обычной Wi-Fi-сети. На BV8900 нажмите «Получатель», на втором телефоне — «Источник». Приложение обнаружит BV8900 в локальной сети и сравнит пакет, протокол и точные версии (название и код). На обоих телефонах нужна v1.3.3. USB-C кабель не нужен; если Android запросит «Устройства поблизости», разрешите доступ. Системную «Отладку по Wi-Fi» и ADB pairing включать не требуется — это связь самих приложений. Если включён VPN, разрешите локальную сеть; помощник не обходит VPN автоматически.</div>
       <div class="btn-row">
         <button class="btn btn-primary" onclick="startWifiSourcePairing()">📤 Этот телефон — источник</button>
         <button class="btn btn-secondary" onclick="startWifiTargetPairing()">📥 Этот телефон — BV8900</button>
       </div>
       <div class="tool-status" id="wifi-link-status" aria-live="polite">Проверка не запущена. Сети с изоляцией клиентов или гостевым режимом могут блокировать связь между телефонами.</div>
-      <div class="muted" style="margin-top:6px;">Совпадение версий — только проверка связи. Передача образа и запись прошивки не реализованы; результат сверки не подтверждает безопасность прошивки BV8900.</div>
+      <div class="muted" style="margin-top:6px;">Сейчас сверяются только связь и версии помощника — это не проверка совместимости или безопасности образа. Передача и запись для BV8900 отключены до подтверждения точной сборки, схемы разделов и проверенного способа восстановления. Не используйте образы и инструкции BL9000.</div>
     </div>
 
     <div class="card">
@@ -498,6 +498,10 @@
         <span class="badge badge-info" id="model-match-badge">Android</span>
       </div>
       <div class="kv-grid" id="device-props-list"></div>
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="copyDeviceProfile()">⧉ Скопировать профиль</button>
+      </div>
+      <div class="muted">Профиль помогает определить точную сборку, но сам по себе не является картой разделов и не подтверждает способ восстановления.</div>
     </div>
 
     <div class="alert alert-info" id="model-guide-explanation">
@@ -777,7 +781,7 @@ fastboot reboot</pre>
       data = {
         manufacturer: 'Blackview',
         brand: 'Blackview',
-        appVersion: '1.3.2',
+        appVersion: '1.3.3',
         model: 'BL9000',
         device: 'BL9000',
         product: 'BL9000_RU',
@@ -942,12 +946,15 @@ fastboot reboot</pre>
 
     var propsHtml = '';
     propsHtml += kvRow('Модель / Устройство', esc((d.manufacturer || '') + ' ' + (d.model || '') + ' (' + (d.device || '') + ')'));
+    propsHtml += kvRow('Product / board / hardware', esc([d.product, d.board, d.hardware].filter(Boolean).join(' / ') || '—'));
     propsHtml += kvRow('Платформа / SoC', esc((d.platform || 'неизвестно') + (d.socModel ? ' • ' + d.socModel : '')));
     propsHtml += kvRow('Версия Android', esc((d.androidRelease || '') + ' (SDK ' + (d.sdkInt || '') + ')'));
     propsHtml += kvRow('Номер сборки ROM', esc(d.displayId || '—'));
+    propsHtml += kvRow('Build fingerprint', esc(d.fingerprint || '—'));
     propsHtml += kvRow('Патч безопасности', esc(d.securityPatch || '—'));
-    propsHtml += kvRow('Активный слот', esc(d.slotSuffix || 'нет / _a'));
+    propsHtml += kvRow('Активный слот / A-B', esc((d.slotSuffix || 'нет') + ' / ' + (d.abUpdate ? 'да' : 'нет/неизвестно')));
     propsHtml += kvRow('Dynamic Partitions', esc(d.dynamicPartitions || 'неизвестно'));
+    propsHtml += kvRow('Загрузчик / AVB', esc([d.flashLocked ? 'flash.locked=' + d.flashLocked : '', d.vbmetaState, d.verifiedBootState].filter(Boolean).join(' / ') || 'неизвестно'));
     propsHtml += kvRow('Ядро Linux', esc(d.kernelVersion || '—'));
     document.getElementById('device-props-list').innerHTML = propsHtml;
   }
@@ -1052,13 +1059,31 @@ fastboot reboot</pre>
     document.getElementById('rescue-cmd').textContent = rescue;
   }
 
-  function copyCmd(txt) {
+  function copyCmd(txt, label) {
     if (hasBridge()) {
-      window.AndroidBridge.copyText('BL9000 Command', txt);
+      window.AndroidBridge.copyText(label || 'BL9000 Command', txt);
     } else if (navigator.clipboard) {
       navigator.clipboard.writeText(txt);
       alert('Скопировано!');
     }
+  }
+
+  function copyDeviceProfile() {
+    var d = currentState.deviceData || {};
+    var fields = [
+      'manufacturer', 'brand', 'model', 'device', 'product', 'board', 'hardware',
+      'platform', 'socModel', 'displayId', 'fingerprint', 'androidRelease', 'sdkInt',
+      'securityPatch', 'kernelVersion', 'dokeOs', 'slotSuffix', 'abUpdate',
+      'dynamicPartitions', 'vbmetaState', 'flashLocked', 'verifiedBootState',
+      'bootloaderUnlocked', 'oemUnlockSupported', 'oemUnlockAllowed',
+      'hasSuBinary', 'magiskInstalled', 'ksuInstalled', 'apatchInstalled', 'appVersion'
+    ];
+    var profile = {};
+    for (var i = 0; i < fields.length; i++) {
+      var key = fields[i];
+      if (typeof d[key] !== 'undefined') profile[key] = d[key];
+    }
+    copyCmd(JSON.stringify(profile, null, 2), 'Профиль устройства');
   }
 
   function copyElText(id) {
@@ -1095,9 +1120,9 @@ fastboot reboot</pre>
       target_starting: 'Запуск…',
       target_waiting: 'BV8900 готов',
       permission_denied: 'Нужно разрешение',
-      connecting: 'Сверка…',
-      matched: 'Проверено',
-      mismatch: 'Не совпало',
+      connecting: 'Соединение…',
+      matched: 'Связь есть',
+      mismatch: 'Сверка не пройдена',
       unsupported: 'Не поддерживается',
       error: 'Ошибка'
     };

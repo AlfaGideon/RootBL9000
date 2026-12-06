@@ -3,6 +3,12 @@ package com.rootbl9000.assistant;
 import android.app.Activity;
 import android.content.Context;
 import android.content.pm.PackageInfo;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.RouteInfo;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.os.Build;
@@ -146,6 +152,8 @@ public final class WifiPhoneLink {
         try {
             server = new ServerSocket();
             server.setReuseAddress(true);
+            // Leave the listener wildcard-bound: the platform DNS-SD service is advertised on
+            // Wi-Fi, while the source socket is explicitly pinned to the matching Wi-Fi network.
             server.bind(new InetSocketAddress(0), 4);
             server.setSoTimeout(1000);
             if (!isCurrent(session, Mode.TARGET)) {
@@ -245,6 +253,8 @@ public final class WifiPhoneLink {
                 activeSocket = client;
                 client.setSoTimeout(SOCKET_READ_TIMEOUT_MS);
                 client.setTcpNoDelay(true);
+                emit(session, Mode.TARGET, "connecting",
+                        "TCP-соединение от источника принято; проверяю приложение…", false, true);
                 handleTargetHandshake(client, session);
             } catch (SocketTimeoutException ignored) {
                 // Periodically re-check the mode so a role change can stop the server.
@@ -400,10 +410,22 @@ public final class WifiPhoneLink {
     private void connectAndVerify(InetAddress host, int port, final long session) {
         Socket socket = null;
         boolean retrySearch = false;
+        String stage = "создание TCP-соединения";
         try {
             socket = new Socket();
             activeSocket = socket;
+            stage = "выбор Wi-Fi-сети";
+            if (hasActiveVpn()) {
+                // Do not silently bypass a user-selected VPN. Keep the Android default route;
+                // the VPN must permit local-LAN traffic for this connection to work.
+                stage = "маршрутизация через активный VPN";
+            } else {
+                Network wifiNetwork = findWifiNetwork(host);
+                stage = "привязка TCP-сокета к Wi-Fi";
+                wifiNetwork.bindSocket(socket);
+            }
             socket.setTcpNoDelay(true);
+            stage = "TCP-подключение к BV8900";
             socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
             socket.setSoTimeout(SOCKET_READ_TIMEOUT_MS);
             if (!isCurrent(session, Mode.SOURCE)) return;
@@ -418,8 +440,10 @@ public final class WifiPhoneLink {
             hello.put("versionCode", local.versionCode);
             hello.put("nonce", nonce);
             hello.put("role", "source");
+            stage = "отправка запроса приложению BV8900";
             writeLine(socket.getOutputStream(), hello.toString());
 
+            stage = "ожидание ответа приложения BV8900";
             JSONObject reply = new JSONObject(readLine(socket.getInputStream()));
             boolean identityMatches = "hello_ack".equals(reply.optString("type"))
                     && PAIR_PROTOCOL_VERSION == reply.optInt("protocol", -1)
@@ -443,9 +467,9 @@ public final class WifiPhoneLink {
                 reason = "Версии совпадают, но устройство «" + targetModel
                         + "» не распознано как BV8900. Дальнейшие действия заблокированы.";
             } else {
-                reason = "Оба приложения установили Wi-Fi-связь; версия " + local.versionName + " ("
-                        + local.versionCode + ") совпадает, BV8900 распознан. "
-                        + "Передача и запись прошивки не реализованы.";
+                reason = "Wi-Fi-связь установлена; версии помощника совпадают (" + local.versionName + ", "
+                        + local.versionCode + "), BV8900 распознан. Совместимость и безопасность образа "
+                        + "этим не проверяются; передача и запись прошивки не реализованы.";
             }
 
             JSONObject result = new JSONObject();
@@ -458,15 +482,24 @@ public final class WifiPhoneLink {
             result.put("targetIsBv8900", targetIsBv8900);
             result.put("firmwareEnabled", false);
             result.put("reason", reason);
+            stage = "отправка результата сверки";
             writeLine(socket.getOutputStream(), result.toString());
 
             String state = identityMatches && versionsMatch && targetIsBv8900 ? "matched" : "mismatch";
             emit(session, Mode.SOURCE, state, reason, versionsMatch, targetIsBv8900);
         } catch (Throwable error) {
             if (isCurrent(session, Mode.SOURCE)) {
+                String errorMessage = error.getMessage();
+                String detail = error instanceof SocketTimeoutException
+                        ? "Таймаут на этапе «" + stage + "» при обращении к "
+                                + host.getHostAddress() + ":" + port
+                        : "Этап «" + stage + "»: " + (errorMessage == null || errorMessage.length() == 0
+                                ? error.getClass().getSimpleName() : errorMessage);
                 emit(session, Mode.SOURCE, "error",
-                        "Не удалось завершить проверку Wi-Fi-связи: "
-                                + error.getClass().getSimpleName() + ". Прошивка не запускалась.",
+                        "Не удалось завершить проверку Wi-Fi-связи. " + detail
+                                + ". Проверьте одну Wi-Fi-сеть без гостевого режима/изоляции клиентов; "
+                                + "если включён VPN, разрешите ему доступ к локальной сети или повторите без VPN. "
+                                + "Прошивка не запускалась.",
                         false, false);
                 retrySearch = true;
             }
@@ -487,6 +520,7 @@ public final class WifiPhoneLink {
     }
 
     private void handleTargetHandshake(Socket socket, long session) {
+        String stage = "ожидание запроса от телефона-источника";
         try {
             JSONObject hello = new JSONObject(readLine(socket.getInputStream()));
             AppIdentity local = getAppIdentity();
@@ -510,8 +544,10 @@ public final class WifiPhoneLink {
             reply.put("device", Build.DEVICE == null ? "" : Build.DEVICE);
             reply.put("isBv8900", isBv8900());
             reply.put("sourceMatches", sourceMatches);
+            stage = "ответ источнику hello_ack";
             writeLine(socket.getOutputStream(), reply.toString());
 
+            stage = "ожидание результата сверки от источника";
             JSONObject result = new JSONObject(readLine(socket.getInputStream()));
             boolean versionsMatch = result.optBoolean("versionsMatch", false)
                     && hello.optLong("versionCode", -1L) == local.versionCode
@@ -528,19 +564,130 @@ public final class WifiPhoneLink {
             } else if (!versionsMatch) {
                 message = "Приложения связались по Wi-Fi, но версии не совпадают. Дальнейшие действия заблокированы.";
             } else {
-                message = "BV8900 и телефон-источник подтвердили версию " + local.versionName + " ("
-                        + local.versionCode + "). Передача и запись прошивки не реализованы.";
+                message = "Wi-Fi-связь работает; версии помощника совпадают (" + local.versionName + ", "
+                        + local.versionCode + "). Совместимость и безопасность прошивки этим не проверяются; "
+                        + "передача и запись не реализованы.";
             }
             emit(session, Mode.TARGET,
                     validResult && sourceMatches && versionsMatch ? "matched" : "mismatch",
                     message, versionsMatch, true);
         } catch (Throwable error) {
             if (isCurrent(session, Mode.TARGET)) {
+                String errorMessage = error.getMessage();
+                String detail = error instanceof SocketTimeoutException
+                        ? "Таймаут на этапе «" + stage + "»"
+                        : "Этап «" + stage + "»: " + (errorMessage == null || errorMessage.length() == 0
+                                ? error.getClass().getSimpleName() : errorMessage);
                 emit(session, Mode.TARGET, "error",
-                        "Ошибка проверки Wi-Fi-соединения: " + error.getClass().getSimpleName(),
+                        "Ошибка проверки Wi-Fi-соединения. " + detail
+                                + ". BV8900 продолжает ждать источник; повторите подключение.",
                         false, true);
             }
         }
+    }
+
+    private boolean hasActiveVpn() {
+        ConnectivityManager connectivityManager =
+                (ConnectivityManager) activity.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connectivityManager == null) return false;
+        Network activeNetwork = connectivityManager.getActiveNetwork();
+        if (activeNetwork == null) return false;
+        NetworkCapabilities capabilities = connectivityManager.getNetworkCapabilities(activeNetwork);
+        return capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+    }
+
+    private Network findWifiNetwork(InetAddress discoveredHost) throws IOException {
+        ConnectivityManager connectivityManager =
+                (ConnectivityManager) activity.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connectivityManager == null) {
+            throw new IOException("ConnectivityManager недоступен");
+        }
+
+        Network activeNetwork = connectivityManager.getActiveNetwork();
+        Network onlyWifiNetwork = null;
+        int wifiNetworkCount = 0;
+        Network subnetMatch = null;
+        boolean activeSubnetMatch = false;
+        boolean ambiguousSubnetMatch = false;
+        Network routeMatch = null;
+        boolean activeRouteMatch = false;
+        boolean ambiguousRouteMatch = false;
+        int bestRoutePrefix = -1;
+
+        for (Network network : connectivityManager.getAllNetworks()) {
+            NetworkCapabilities capabilities = connectivityManager.getNetworkCapabilities(network);
+            if (capabilities == null
+                    || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+            wifiNetworkCount++;
+            if (onlyWifiNetwork == null) onlyWifiNetwork = network;
+
+            LinkProperties properties = connectivityManager.getLinkProperties(network);
+            if (properties == null) continue;
+
+            boolean matchesSubnet = false;
+            for (LinkAddress linkAddress : properties.getLinkAddresses()) {
+                if (isInPrefix(discoveredHost, linkAddress.getAddress(), linkAddress.getPrefixLength())) {
+                    matchesSubnet = true;
+                    break;
+                }
+            }
+            if (matchesSubnet) {
+                if (subnetMatch == null) {
+                    subnetMatch = network;
+                } else if (!subnetMatch.equals(network)) {
+                    ambiguousSubnetMatch = true;
+                }
+                if (network.equals(activeNetwork)) activeSubnetMatch = true;
+            }
+
+            int networkRoutePrefix = -1;
+            for (RouteInfo route : properties.getRoutes()) {
+                if (route != null && route.matches(discoveredHost)
+                        && route.getDestination() != null) {
+                    networkRoutePrefix = Math.max(networkRoutePrefix,
+                            route.getDestination().getPrefixLength());
+                }
+            }
+            if (networkRoutePrefix > bestRoutePrefix) {
+                routeMatch = network;
+                bestRoutePrefix = networkRoutePrefix;
+                activeRouteMatch = network.equals(activeNetwork);
+                ambiguousRouteMatch = false;
+            } else if (networkRoutePrefix == bestRoutePrefix && networkRoutePrefix >= 0
+                    && routeMatch != null && !routeMatch.equals(network)) {
+                ambiguousRouteMatch = true;
+                if (network.equals(activeNetwork)) activeRouteMatch = true;
+            }
+        }
+
+        if (activeSubnetMatch) return activeNetwork;
+        if (subnetMatch != null) {
+            if (ambiguousSubnetMatch) {
+                throw new IOException("Адрес BV8900 подходит к нескольким Wi-Fi-сетям");
+            }
+            return subnetMatch;
+        }
+        if (activeRouteMatch) return activeNetwork;
+        if (bestRoutePrefix > 0 && routeMatch != null && !ambiguousRouteMatch) return routeMatch;
+        if (wifiNetworkCount == 1) return onlyWifiNetwork;
+        if (wifiNetworkCount == 0) throw new IOException("Активная Wi-Fi-сеть не найдена");
+        throw new IOException("Не удалось определить Wi-Fi-сеть, в которой обнаружен BV8900");
+    }
+
+    private static boolean isInPrefix(InetAddress address, InetAddress networkAddress, int prefixLength) {
+        byte[] addressBytes = address.getAddress();
+        byte[] networkBytes = networkAddress.getAddress();
+        if (addressBytes.length != networkBytes.length
+                || prefixLength <= 0 || prefixLength > addressBytes.length * 8) return false;
+
+        int fullBytes = prefixLength / 8;
+        for (int i = 0; i < fullBytes; i++) {
+            if (addressBytes[i] != networkBytes[i]) return false;
+        }
+        int remainingBits = prefixLength % 8;
+        if (remainingBits == 0) return true;
+        int mask = (0xff << (8 - remainingBits)) & 0xff;
+        return (addressBytes[fullBytes] & mask) == (networkBytes[fullBytes] & mask);
     }
 
     private boolean isOurTargetService(NsdServiceInfo serviceInfo) {
