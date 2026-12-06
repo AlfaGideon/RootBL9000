@@ -210,12 +210,12 @@ jobs:
           test -s "$NEW_KEYSTORE"
           test -s "$PASSWORD_FILE"
           test -s "$ALIGNED_APK"
+          # PKCS#12 uses the store password for its key too; let apksigner reuse it.
           "$APKSIGNER" sign \
             --ks "$NEW_KEYSTORE" \
             --ks-type PKCS12 \
             --ks-key-alias bl9000 \
             --ks-pass "file:$PASSWORD_FILE" \
-            --key-pass "file:$PASSWORD_FILE" \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
