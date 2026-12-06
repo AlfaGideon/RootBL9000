@@ -1,5 +1,6 @@
 package com.rootbl9000.assistant;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.ClipData;
@@ -50,6 +51,7 @@ public class MainActivity extends Activity {
     private static final int REQ_PICK_IMAGE = 1001;
     private static final int REQ_SAVE_SCRIPT = 1002;
     private static final int REQ_INSTALL_PERMISSION = 1003;
+    private static final int REQ_NEARBY_WIFI_PERMISSION = 1004;
     static final String EXTRA_TOOL_ID = "com.rootbl9000.assistant.extra.TOOL_ID";
     private static final String UPDATE_MANIFEST_URL =
             "https://github.com/AlfaGideon/RootBL9000/raw/main/releases/update.json";
@@ -78,11 +80,12 @@ public class MainActivity extends Activity {
     private static volatile String queuedInstallMessage = "";
     private final Set<String> activeToolDownloads = new HashSet<String>();
     private WebView webView;
-    private UsbPhoneLink usbPhoneLink;
-    private volatile String usbLinkState = "waiting_host";
-    private volatile String usbLinkMessage = "Проверка не запущена.";
-    private volatile boolean usbLinkVersionsMatch;
-    private volatile boolean usbLinkTargetIsBv8900;
+    private WifiPhoneLink wifiPhoneLink;
+    private volatile String wifiLinkState = "idle";
+    private volatile String wifiLinkMessage = "Выберите роль и подключите оба телефона к одной Wi-Fi-сети.";
+    private volatile boolean wifiLinkVersionsMatch;
+    private volatile boolean wifiLinkTargetIsBv8900;
+    private int pendingWifiStartMode;
     private boolean pendingDeveloperSettingsActivation;
     private String pendingScriptContent = "";
     private File pendingInstallApk;
@@ -138,7 +141,6 @@ public class MainActivity extends Activity {
                 showToast("Режим разработчика не включён. В разделе «О телефоне» нажмите «Номер сборки» 7 раз.");
             }
         }
-        if (usbPhoneLink != null) usbPhoneLink.onResume(getIntent());
         refreshDiagnosticsAfterResume();
     }
 
@@ -149,15 +151,8 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        if (usbPhoneLink != null) usbPhoneLink.handleActivityIntent(intent);
-    }
-
-    @Override
     protected void onDestroy() {
-        if (usbPhoneLink != null) usbPhoneLink.destroy();
+        if (wifiPhoneLink != null) wifiPhoneLink.destroy();
         super.onDestroy();
     }
 
@@ -203,33 +198,48 @@ public class MainActivity extends Activity {
         openDeviceInfoSettingsScreen();
     }
 
-    private void publishUsbLinkStatus(final String state, final String message,
-                                      final boolean versionsMatch, final boolean targetIsBv8900) {
-        usbLinkState = state;
-        usbLinkMessage = message;
-        usbLinkVersionsMatch = versionsMatch;
-        usbLinkTargetIsBv8900 = targetIsBv8900;
+    private void startWifiPairing(boolean source) {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES)
+                != PackageManager.PERMISSION_GRANTED) {
+            pendingWifiStartMode = source ? 1 : 2;
+            requestPermissions(new String[]{Manifest.permission.NEARBY_WIFI_DEVICES},
+                    REQ_NEARBY_WIFI_PERMISSION);
+            return;
+        }
+        pendingWifiStartMode = 0;
+        if (wifiPhoneLink == null) return;
+        if (source) wifiPhoneLink.startSource();
+        else wifiPhoneLink.startTarget();
+    }
+
+    private void publishWifiLinkStatus(final String state, final String message,
+                                       final boolean versionsMatch, final boolean targetIsBv8900) {
+        wifiLinkState = state;
+        wifiLinkMessage = message;
+        wifiLinkVersionsMatch = versionsMatch;
+        wifiLinkTargetIsBv8900 = targetIsBv8900;
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                renderUsbLinkStatusInWebView();
+                renderWifiLinkStatusInWebView();
             }
         });
     }
 
-    private void renderUsbLinkStatusInWebView() {
+    private void renderWifiLinkStatusInWebView() {
         if (webView == null) return;
         JSONObject data = new JSONObject();
         try {
-            data.put("state", usbLinkState);
-            data.put("message", usbLinkMessage);
-            data.put("versionsMatch", usbLinkVersionsMatch);
-            data.put("targetIsBv8900", usbLinkTargetIsBv8900);
+            data.put("state", wifiLinkState);
+            data.put("message", wifiLinkMessage);
+            data.put("versionsMatch", wifiLinkVersionsMatch);
+            data.put("targetIsBv8900", wifiLinkTargetIsBv8900);
         } catch (Exception ignored) {
             return;
         }
         webView.evaluateJavascript(
-                "if (typeof onUsbLinkStatus === 'function') onUsbLinkStatus("
+                "if (typeof onWifiLinkStatus === 'function') onWifiLinkStatus("
                         + data.toString() + ");", null);
     }
 
@@ -303,16 +313,16 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                renderUsbLinkStatusInWebView();
+                renderWifiLinkStatusInWebView();
             }
         });
         webView.setWebChromeClient(new WebChromeClient());
         webView.addJavascriptInterface(new NativeBridge(), "AndroidBridge");
-        usbPhoneLink = new UsbPhoneLink(this, new UsbPhoneLink.Listener() {
+        wifiPhoneLink = new WifiPhoneLink(this, new WifiPhoneLink.Listener() {
             @Override
             public void onStatus(String state, String message,
                                  boolean versionsMatch, boolean targetIsBv8900) {
-                publishUsbLinkStatus(state, message, versionsMatch, targetIsBv8900);
+                publishWifiLinkStatus(state, message, versionsMatch, targetIsBv8900);
             }
         });
 
@@ -327,6 +337,22 @@ public class MainActivity extends Activity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_NEARBY_WIFI_PERMISSION) return;
+        int requestedMode = pendingWifiStartMode;
+        pendingWifiStartMode = 0;
+        if (requestedMode == 0) return;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            startWifiPairing(requestedMode == 1);
+        } else {
+            publishWifiLinkStatus("permission_denied",
+                    "Разрешите доступ «Устройства поблизости», чтобы обнаружить BV8900 в Wi-Fi-сети.",
+                    false, requestedMode == 2);
+        }
     }
 
     @Override
@@ -435,7 +461,7 @@ public class MainActivity extends Activity {
                     connection.setReadTimeout(20000);
                     connection.setUseCaches(false);
                     connection.setRequestProperty("Cache-Control", "no-cache");
-                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.1");
+                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.2");
                     connection.setRequestProperty("Accept", "application/json");
                     int responseCode = connection.getResponseCode();
                     if (responseCode != HttpURLConnection.HTTP_OK) {
@@ -588,7 +614,7 @@ public class MainActivity extends Activity {
                     connection.setConnectTimeout(25000);
                     connection.setReadTimeout(45000);
                     connection.setUseCaches(false);
-                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.1");
+                    connection.setRequestProperty("User-Agent", "Blackview-Root-Assistant/1.3.2");
                     connection.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream");
 
                     int responseCode = connection.getResponseCode();
@@ -1262,21 +1288,21 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void startUsbHostPairing() {
+        public void startWifiSourcePairing() {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    if (usbPhoneLink != null) usbPhoneLink.startHost();
+                    startWifiPairing(true);
                 }
             });
         }
 
         @JavascriptInterface
-        public void startUsbTargetPairing() {
+        public void startWifiTargetPairing() {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    if (usbPhoneLink != null) usbPhoneLink.startTarget();
+                    startWifiPairing(false);
                 }
             });
         }

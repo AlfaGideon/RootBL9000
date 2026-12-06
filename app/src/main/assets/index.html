@@ -454,7 +454,7 @@
     <div class="card">
       <div class="card-title">
         <span>Обновление приложения по воздуху</span>
-        <span class="badge badge-info" id="assistant-version-badge">v1.3.1</span>
+        <span class="badge badge-info" id="assistant-version-badge">v1.3.2</span>
       </div>
       <div class="muted">Проверка версии выполняется внутри помощника. Доступный APK скачивается напрямую, проверяется по размеру, SHA-256 и версии, затем Android открывает системное подтверждение установки.</div>
       <div class="btn-row">
@@ -478,18 +478,18 @@
       </div>
     </div>
 
-    <div class="card" id="phone-usb-card">
+    <div class="card" id="phone-wifi-card">
       <div class="card-title">
-        <span>Связь телефон → телефон (USB-C)</span>
-        <span class="badge badge-info" id="usb-link-badge">Не подключено</span>
+        <span>Связь телефон → телефон (Wi-Fi)</span>
+        <span class="badge badge-info" id="wifi-link-badge">Не подключено</span>
       </div>
-      <div class="muted">На BV8900 выберите режим получателя, на втором телефоне — источник. Приложения установят прямую USB-связь и проверят имя пакета, протокол и точное совпадение версии (номер и код). На обоих телефонах нужна сборка с поддержкой этой функции; старые APK не ответят на рукопожатие.</div>
+      <div class="muted">Подключите оба телефона к одной обычной Wi-Fi-сети. На BV8900 нажмите «Получатель», на втором телефоне — «Источник». Приложение обнаружит BV8900 в локальной сети и сравнит пакет, протокол и точные версии (название и код). На обоих телефонах нужна v1.3.2. USB-C кабель не нужен; если Android запросит «Устройства поблизости», разрешите доступ. Системную «Отладку по Wi-Fi» и ADB pairing включать не требуется — это связь самих приложений.</div>
       <div class="btn-row">
-        <button class="btn btn-primary" onclick="startUsbHostPairing()">📤 Этот телефон — источник</button>
-        <button class="btn btn-secondary" onclick="startUsbTargetPairing()">📥 Этот телефон — BV8900</button>
+        <button class="btn btn-primary" onclick="startWifiSourcePairing()">📤 Этот телефон — источник</button>
+        <button class="btn btn-secondary" onclick="startWifiTargetPairing()">📥 Этот телефон — BV8900</button>
       </div>
-      <div class="tool-status" id="usb-link-status" aria-live="polite">Проверка не запущена. Нужны USB-C кабель с передачей данных и поддержка USB Host/Accessory на соответствующих телефонах.</div>
-      <div class="muted" style="margin-top:6px;">Совпадение версий — только безопасная проверка связи. Запись прошивки пока отключена до подтверждения режима загрузчика, образов и способа восстановления BV8900.</div>
+      <div class="tool-status" id="wifi-link-status" aria-live="polite">Проверка не запущена. Сети с изоляцией клиентов или гостевым режимом могут блокировать связь между телефонами.</div>
+      <div class="muted" style="margin-top:6px;">Совпадение версий — только проверка связи. Передача образа и запись прошивки не реализованы; результат сверки не подтверждает безопасность прошивки BV8900.</div>
     </div>
 
     <div class="card">
@@ -777,7 +777,7 @@ fastboot reboot</pre>
       data = {
         manufacturer: 'Blackview',
         brand: 'Blackview',
-        appVersion: '1.3.1',
+        appVersion: '1.3.2',
         model: 'BL9000',
         device: 'BL9000',
         product: 'BL9000_RU',
@@ -1066,34 +1066,35 @@ fastboot reboot</pre>
     if (el) copyCmd(el.textContent);
   }
 
-  function startUsbHostPairing() {
+  function startWifiSourcePairing() {
     if (!hasBridge()) {
-      document.getElementById('usb-link-status').textContent = 'USB-подключение доступно в установленном Android-приложении.';
+      document.getElementById('wifi-link-status').textContent = 'Wi-Fi-связь доступна в установленном Android-приложении.';
       return;
     }
-    window.AndroidBridge.startUsbHostPairing();
+    window.AndroidBridge.startWifiSourcePairing();
   }
 
-  function startUsbTargetPairing() {
+  function startWifiTargetPairing() {
     if (!hasBridge()) {
-      document.getElementById('usb-link-status').textContent = 'Режим USB-получателя доступен в установленном Android-приложении на BV8900.';
+      document.getElementById('wifi-link-status').textContent = 'Режим Wi-Fi-получателя доступен в установленном приложении на BV8900.';
       return;
     }
-    window.AndroidBridge.startUsbTargetPairing();
+    window.AndroidBridge.startWifiTargetPairing();
   }
 
-  function onUsbLinkStatus(data) {
+  function onWifiLinkStatus(data) {
     if (!data) return;
-    var badge = document.getElementById('usb-link-badge');
-    var status = document.getElementById('usb-link-status');
+    var badge = document.getElementById('wifi-link-badge');
+    var status = document.getElementById('wifi-link-status');
     if (status) status.textContent = data.message || '';
     if (!badge) return;
 
     var labels = {
-      waiting_host: 'Ожидание USB',
-      waiting_target: 'Ожидание USB',
+      idle: 'Не подключено',
+      discovering: 'Поиск BV8900',
+      target_starting: 'Запуск…',
       target_waiting: 'BV8900 готов',
-      permission: 'Нужно разрешение',
+      permission_denied: 'Нужно разрешение',
       connecting: 'Сверка…',
       matched: 'Проверено',
       mismatch: 'Не совпало',
@@ -1101,12 +1102,12 @@ fastboot reboot</pre>
       error: 'Ошибка'
     };
     var state = data.state || 'error';
-    badge.textContent = labels[state] || 'USB-связь';
+    badge.textContent = labels[state] || 'Wi-Fi-связь';
     badge.className = 'badge ' + (state === 'matched'
       ? 'badge-ok'
       : (state === 'mismatch' || state === 'error'
         ? 'badge-err'
-        : (state === 'unsupported' ? 'badge-warn' : 'badge-info')));
+        : (state === 'unsupported' || state === 'permission_denied' ? 'badge-warn' : 'badge-info')));
   }
 
   function openDevSettings() {
